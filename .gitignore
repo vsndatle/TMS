@@ -1,0 +1,22 @@
+node_modules/
+dist/
+*.tsbuildinfo
+coverage/
+
+# Cấu hình, mật khẩu: chỉ ở máy chạy
+.env
+.env.*
+!.env.example
+
+logs/
+*.log
+storage/
+
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+
+# File tạm của Office khi đang mở tài liệu BA
+~$*

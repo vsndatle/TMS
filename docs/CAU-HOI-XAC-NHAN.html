@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TMS – Câu hỏi cần xác nhận</title>
+<style>
+  :root {
+    --blue: #0869ce; --blue-d: #065bb4; --blue-l: #e7f1fd;
+    --ink: #17212e; --muted: #5b6778; --line: #dce3eb; --bg: #f3f6fa;
+    --ok: #1f7a4f; --ok-l: #e6f4ec; --warn: #9a5b00; --warn-l: #fff4e0; --red: #b42318; --red-l: #fdecea;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.55 "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; color: var(--ink); background: var(--bg); }
+
+  .bar { position: sticky; top: 0; z-index: 10; background: #fff; border-bottom: 1px solid var(--line); }
+  .bar-in { max-width: 980px; margin: 0 auto; padding: 10px 20px; display: flex; gap: 10px 14px; align-items: center; flex-wrap: wrap; }
+  .bar h1 { font-size: 17px; margin: 0; flex: 1 1 260px; }
+  .bar h1 small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+  .progress { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+  .meter { width: 110px; height: 6px; background: #e6edf5; border-radius: 3px; overflow: hidden; }
+  .meter i { display: block; height: 100%; width: 0; background: var(--ok); transition: width .2s; }
+
+  button { font: inherit; font-size: 14px; font-weight: 600; border: 1px solid #cbd7e4; background: #fff; color: #175a9e; border-radius: 6px; padding: 7px 14px; cursor: pointer; }
+  button:hover { background: #f4f8fc; }
+  button.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+  button.primary:hover { background: var(--blue-d); }
+  button.danger { color: var(--red); }
+  :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+  main { max-width: 980px; margin: 0 auto; padding: 20px 20px 60px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; margin-bottom: 14px; }
+  .intro p { margin: 0 0 8px; }
+  .intro .row { display: flex; gap: 12px 20px; flex-wrap: wrap; align-items: flex-end; margin-top: 12px; }
+  .field label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+  input[type=text], select, textarea { font: inherit; font-size: 14px; color: var(--ink); border: 1px solid #cbd7e4; border-radius: 6px; padding: 7px 9px; background: #fff; }
+  input[type=text] { width: 260px; }
+  .legend { display: flex; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--muted); align-items: center; }
+
+  .tag { display: inline-block; font-size: 12px; font-weight: 600; border-radius: 4px; padding: 1px 7px; white-space: nowrap; }
+  .tag.tien { background: var(--red-l); color: var(--red); }
+  .tag.som { background: var(--warn-l); color: var(--warn); }
+  .tag.sau { background: #eef1f5; color: var(--muted); }
+  .tag.now { background: var(--blue-l); color: var(--blue-d); font-weight: 500; margin-left: 6px; }
+
+  h2 { font-size: 16px; color: #14599a; margin: 26px 0 10px; padding-left: 9px; border-left: 4px solid var(--blue); }
+  h2 .cnt { font-weight: 400; color: var(--muted); font-size: 13px; margin-left: 6px; }
+
+  .q { border-left: 4px solid var(--line); }
+  .q.done { border-left-color: var(--ok); }
+  .q.need { border-left-color: var(--warn); }
+  .q-head { display: flex; gap: 8px 10px; align-items: baseline; flex-wrap: wrap; margin-bottom: 8px; }
+  .q-id { font-weight: 700; color: var(--blue-d); font-variant-numeric: tabular-nums; }
+  .q-title { font-weight: 700; font-size: 15.5px; flex: 1 1 300px; }
+  .q-state { font-size: 12px; color: var(--ok); font-weight: 600; }
+  .q dl { margin: 0 0 10px; display: grid; grid-template-columns: 92px 1fr; gap: 4px 10px; font-size: 14px; }
+  .q dt { color: var(--muted); font-weight: 600; }
+  .q dd { margin: 0; }
+  fieldset { border: 0; margin: 0 0 10px; padding: 0; }
+  legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .opt { display: flex; gap: 9px; align-items: flex-start; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 14px; }
+  .opt:hover { background: #f5f8fc; }
+  .opt input { margin-top: 4px; accent-color: var(--blue); flex: none; }
+  .opt.checked { background: var(--blue-l); }
+  textarea { width: 100%; min-height: 44px; resize: vertical; }
+  .note-label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+  .hint { font-size: 12.5px; color: var(--warn); margin-top: 4px; }
+
+  .preview textarea { min-height: 260px; font: 13px/1.5 Consolas, "Cascadia Mono", monospace; background: #fafcfe; }
+  .preview-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+  .preview-head strong { color: #14599a; }
+  .empty { color: var(--muted); font-size: 14px; padding: 8px 0; }
+
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px); opacity: 0; background: #17212e; color: #fff; padding: 10px 16px; border-radius: 8px; font-size: 14px; transition: all .2s; pointer-events: none; z-index: 20; max-width: 90vw; }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  @media (max-width: 640px) {
+    .q dl { grid-template-columns: 1fr; }
+    .q dt { margin-top: 4px; }
+    input[type=text] { width: 100%; }
+  }
+  @media print {
+    .bar button, .intro .row, .preview { display: none !important; }
+    .bar { position: static; }
+    body { background: #fff; }
+    .card { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <div class="bar-in">
+    <h1>Câu hỏi cần xác nhận – TMS HQ5_VSN<small>Bản 09/12/2026 · 31 câu · căn cứ docs/NGHIEP-VU.md</small></h1>
+    <div class="progress" aria-live="polite"><span class="meter"><i id="meter"></i></span><span id="progressText">0/31 đã trả lời</span></div>
+    <button type="button" id="btnPreview" aria-expanded="false" aria-controls="preview">Xem trước</button>
+    <button type="button" class="primary" id="btnCopy">Copy as text</button>
+  </div>
+</header>
+
+<main>
+  <section class="card intro">
+    <p>Mỗi câu ghi <b>cách hệ thống đang làm</b> và <b>vì sao cần chốt</b>. Chọn một phương án, hoặc chọn <i>Khác</i> rồi ghi rõ. Ô ghi chú dùng cho cả hai trường hợp. Phương án có nhãn <span class="tag now">đang làm</span> là cách code hiện tại.</p>
+    <p>Câu trả lời tự lưu trên trình duyệt này (mở lại file vẫn còn). Điền xong bấm <b>Copy as text</b> rồi dán vào ô chat của phiên làm việc sau. Câu bỏ trống được hiểu là giữ như hiện tại.</p>
+    <div class="row">
+      <div class="field">
+        <label for="responder">Người trả lời</label>
+        <input type="text" id="responder" placeholder="Họ tên, bộ phận" autocomplete="name">
+      </div>
+      <div class="field">
+        <label for="filter">Hiển thị</label>
+        <select id="filter">
+          <option value="all">Tất cả câu hỏi</option>
+          <option value="open">Chỉ câu chưa trả lời</option>
+          <option value="tien">Chỉ câu ảnh hưởng số tiền</option>
+          <option value="som">Chỉ câu cần chốt trước khi chạy thật</option>
+        </select>
+      </div>
+      <div class="legend" aria-label="Chú thích mức độ">
+        <span class="tag tien">Ảnh hưởng số tiền</span>
+        <span class="tag som">Chốt trước khi chạy thật</span>
+        <span class="tag sau">Có thể chốt sau</span>
+      </div>
+      <button type="button" class="danger" id="btnClear">Xóa câu trả lời</button>
+    </div>
+  </section>
+
+  <div id="questions"></div>
+
+  <section class="card preview" id="preview" hidden>
+    <div class="preview-head">
+      <strong>Văn bản sẽ được copy</strong>
+      <button type="button" class="primary" id="btnCopy2">Copy as text</button>
+    </div>
+    <textarea id="previewText" readonly aria-label="Văn bản sẽ được copy"></textarea>
+  </section>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+'use strict';
+
+const GROUPS = [
+  'Tiền và công thức',
+  'Tuyến và giá cước',
+  'Yêu cầu book xe',
+  'Chuyến vận chuyển',
+  'Báo cáo',
+  'Danh mục và dữ liệu ban đầu',
+  'Tài khoản và vận hành',
+];
+
+const PRIORITY = { tien: 'Ảnh hưởng số tiền', som: 'Chốt trước khi chạy thật', sau: 'Có thể chốt sau' };
+
+// keep: true = phương án đang được code hiện tại làm
+const QUESTIONS = [
+  // ---- 1. Tiền và công thức
+  { id: 'Q01', g: 0, p: 'tien', t: 'Phân bổ chi phí chuyến cho từng dòng yêu cầu',
+    now: '(Giá cước + tổng chi phí phát sinh) chia theo tỷ lệ m³ của từng dòng; chuyến không có m³ thì chia theo kg, không có kg thì chia đều. Mỗi dòng cộng thêm thành tiền tăng cước của chính nó. Cách chia theo m³ lấy theo file Excel (sheet MTV TD).',
+    why: 'Quyết định mỗi đơn vị hạch toán gánh bao nhiêu trong Báo cáo vận chuyển, và cột Thành tiền của Báo cáo chi tiết.',
+    opts: [{ l: 'Chia theo thể tích (m³)', keep: true }, { l: 'Chia theo khối lượng (kg)' }, { l: 'Chia theo số kiện' }, { l: 'Chia đều theo số dòng' }] },
+  { id: 'Q02', g: 0, p: 'tien', t: 'Giá dầu và số lít tiêu hao nhập theo chuyến hay theo từng dòng',
+    now: 'Giá dầu theo ngày, dầu báo giá, số lít tiêu hao nhập trên từng dòng yêu cầu trong chuyến (đúng như Blueprint). Tổng thành tiền tăng cước của chuyến = cộng các dòng.',
+    why: 'Số lít tiêu hao thường là của cả xe trên tuyến. Chuyến ghép 3 yêu cầu mà nhập cùng số lít cho cả 3 dòng thì tiền tăng cước bị tính 3 lần. Hiện người nhập phải tự chia số lít, hoặc chỉ nhập ở một dòng.',
+    opts: [{ l: 'Nhập theo từng dòng, người nhập tự chia số lít', keep: true }, { l: 'Nhập một lần cho cả chuyến; tiền tăng chia về các dòng theo cùng tỷ lệ phân bổ cước (Q01)' }, { l: 'Giá dầu nhập một lần cho chuyến, số lít vẫn nhập theo dòng' }] },
+  { id: 'Q03', g: 0, p: 'tien', t: 'Giá dầu giảm thì có trừ vào cước không',
+    now: 'Giá dầu theo ngày thấp hơn dầu báo giá thì % biên độ âm, thành tiền tăng âm, tổng tiền chuyến giảm. Chưa nhập giá dầu theo ngày thì biên độ = 0.',
+    why: 'Blueprint chỉ ghi công thức, không nói trường hợp giá dầu giảm.',
+    opts: [{ l: 'Có trừ: tiền tăng âm làm giảm cước', keep: true }, { l: 'Không trừ: giá dầu giảm thì thành tiền tăng = 0' }, { l: 'Chỉ tính khi biên độ vượt ngưỡng (ghi ngưỡng %, ví dụ ±5%)' }] },
+  { id: 'Q04', g: 0, p: 'tien', t: 'Thành tiền của dòng chi phí phát sinh',
+    now: 'Mỗi dòng chi phí: Thành tiền = Giá, không có số lượng. Ví dụ gửi xe hai lần thì nhập hai dòng.',
+    why: 'Blueprint có cả cột Giá và Thành tiền nhưng không nói cách tính Thành tiền.',
+    opts: [{ l: 'Thành tiền = Giá', keep: true }, { l: 'Thêm cột Số lượng: Thành tiền = Giá × Số lượng' }] },
+  { id: 'Q05', g: 0, p: 'tien', t: 'Làm tròn tiền',
+    now: 'Tiền lưu 2 chữ số thập phân (ví dụ 3.571.428,57 đ như file Excel); màn hình hiện làm tròn đến đồng. Phần lẻ khi chia dồn vào dòng cuối để tổng phân bổ khớp tổng tiền chuyến.',
+    why: 'Ảnh hưởng số liệu đối chiếu với kế toán.',
+    opts: [{ l: 'Lưu 2 chữ số thập phân', keep: true }, { l: 'Làm tròn đến đồng khi lưu' }, { l: 'Làm tròn đến nghìn đồng' }] },
+
+  // ---- 2. Tuyến và giá cước
+  { id: 'Q06', g: 1, p: 'tien', t: 'Sửa chuyến cũ thì giá cước có đổi theo bảng giá mới không',
+    now: 'Chuyến lưu lại tải trọng, số km, giá cước tại lúc lưu. Mở chuyến cũ ra bấm Lưu lần nữa thì hệ thống tra lại bảng giá hiệu lực tại ngày lập: nếu bảng giá đã bị sửa, giá cước của chuyến đổi theo.',
+    why: 'Sửa một chi tiết nhỏ (ví dụ số hóa đơn) trên chuyến cũ có thể làm đổi tiền của chuyến.',
+    opts: [{ l: 'Lưu lại thì lấy giá theo bảng giá hiện hành', keep: true }, { l: 'Giữ giá đã lưu; chỉ tra giá mới khi đổi nhà cung cấp, tải trọng hoặc ngày lập' }] },
+  { id: 'Q07', g: 1, p: 'tien', t: 'Bảng giá lấy theo ngày nào của chuyến',
+    now: 'Giá cước và chi phí lấy từ bảng giá có hiệu lực tại Ngày lập chuyến.',
+    why: 'Chuyến lập cuối kỳ nhưng chạy sang kỳ giá mới sẽ ra giá khác nhau tùy ngày được chọn.',
+    opts: [{ l: 'Ngày lập chuyến', keep: true }, { l: 'Ngày nhận (ngày xe nhận hàng)' }, { l: 'Ngày hạ' }] },
+  { id: 'Q08', g: 1, p: 'som', t: 'Hai bảng giá có hiệu lực chồng nhau',
+    now: 'Không cho lưu hai bảng giá cùng nhà cung cấp có khoảng hiệu lực giao nhau mà trùng tuyến và tải trọng. Đổi giá giữa kỳ: sửa "đến ngày" của bảng giá cũ, rồi thêm bảng giá mới (có nút Sao chép).',
+    why: 'Nếu cho chồng thì cần quy tắc chọn bảng giá nào khi lập chuyến.',
+    opts: [{ l: 'Chặn, phải sửa "đến ngày" của bảng giá cũ trước', keep: true }, { l: 'Cho chồng; bảng giá có "hiệu lực từ" mới hơn được ưu tiên' }] },
+  { id: 'Q09', g: 1, p: 'sau', t: 'Địa điểm dừng trong chi phí của bảng giá',
+    now: 'Địa điểm dừng không bắt buộc (Blueprint ghi bắt buộc), vì nhiều chi phí như phí cầu đường không gắn với điểm dừng.',
+    why: 'Khác với Blueprint.',
+    opts: [{ l: 'Không bắt buộc', keep: true }, { l: 'Bắt buộc như Blueprint' }] },
+  { id: 'Q10', g: 1, p: 'sau', t: 'Một tuyến có nhiều tải trọng',
+    now: 'Trong một bảng giá, một tuyến có thể có nhiều tải trọng (2,5T, 5T, 8T...), mỗi tải trọng một giá. Khi lập chuyến người dùng chọn tải trọng. Bản demo tự lấy khi chỉ có một giá và báo lỗi khi có nhiều.',
+    why: 'Khác với bản demo.',
+    opts: [{ l: 'Cho nhiều tải trọng, chọn khi lập chuyến', keep: true }, { l: 'Mỗi tuyến chỉ một tải trọng, một giá' }] },
+
+  // ---- 3. Yêu cầu book xe
+  { id: 'Q11', g: 2, p: 'som', t: 'Người yêu cầu được xem yêu cầu của người khác không',
+    now: 'Người yêu cầu xem được danh sách và Báo cáo chi tiết yêu cầu book xe của mọi người (danh sách mặc định lọc "của tôi"), mở xem được nhưng chỉ sửa, xóa được yêu cầu của mình.',
+    why: 'Liên quan đến quyền xem thông tin khách hàng, người nhận của bộ phận khác.',
+    opts: [{ l: 'Xem được tất cả, chỉ sửa của mình', keep: true }, { l: 'Chỉ xem yêu cầu của mình (cả trong báo cáo)' }, { l: 'Xem yêu cầu của cùng bộ phận' }] },
+  { id: 'Q12', g: 2, p: 'som', t: 'Hủy yêu cầu đã được xếp chuyến',
+    now: 'Yêu cầu có dòng đã vào chuyến thì không đổi trạng thái, không xóa được. Muốn hủy: điều phối gỡ dòng khỏi chuyến, sau đó người yêu cầu chọn Hủy booking. Hệ thống chưa có thông báo giữa người yêu cầu và điều phối.',
+    why: 'Hủy sát giờ xe chạy là tình huống thường gặp.',
+    opts: [{ l: 'Điều phối gỡ khỏi chuyến trước, rồi mới hủy', keep: true }, { l: 'Người yêu cầu bấm Hủy, hệ thống tự gỡ dòng khỏi chuyến' }, { l: 'Người yêu cầu gửi đề nghị hủy, điều phối duyệt' }] },
+  { id: 'Q13', g: 2, p: 'sau', t: 'Hủy riêng một dòng giao nhận',
+    now: 'Trạng thái các dòng giao nhận đi theo trạng thái của yêu cầu; không hủy riêng một dòng được. Yêu cầu chưa xếp chuyến thì xóa dòng đi.',
+    why: 'Blueprint có cột Trạng thái trên từng dòng nhưng ghi "hệ thống sẽ tự update".',
+    opts: [{ l: 'Chỉ hủy cả yêu cầu', keep: true }, { l: 'Cho hủy từng dòng' }] },
+  { id: 'Q14', g: 2, p: 'som', t: 'Số kiện, khối lượng, thể tích có bắt buộc lớn hơn 0',
+    now: 'Để trống thì lưu là 0 (Blueprint ghi bắt buộc nhập). Vì phân bổ theo m³ (Q01), dòng có 0 m³ không gánh phần cước nếu dòng khác trong chuyến có m³.',
+    why: 'Dòng quên nhập m³ sẽ có chi phí gần bằng 0 trong báo cáo.',
+    opts: [{ l: 'Cho để trống (= 0)', keep: true }, { l: 'Bắt buộc thể tích (m³) > 0' }, { l: 'Bắt buộc cả số kiện, khối lượng, thể tích > 0' }] },
+  { id: 'Q15', g: 2, p: 'sau', t: 'Trạng thái yêu cầu khi mới một phần dòng vào chuyến',
+    now: 'Yêu cầu nhiều dòng, mới một phần dòng vào chuyến thì trạng thái yêu cầu = Đang booking. Mọi dòng Đã nhận hàng thì yêu cầu = Đã nhận hàng. Không còn dòng nào trong chuyến thì về Chờ xác nhận book xe.',
+    why: 'Blueprint không nói trường hợp yêu cầu chia nhiều chuyến.',
+    opts: [{ l: 'Đang booking ngay khi có một dòng vào chuyến', keep: true }, { l: 'Giữ Chờ xác nhận book xe cho tới khi mọi dòng đã vào chuyến' }] },
+
+  // ---- 4. Chuyến vận chuyển
+  { id: 'Q16', g: 3, p: 'som', t: 'Một chuyến được ghép những yêu cầu nào',
+    now: 'Một chuyến chỉ ghép các dòng cùng nơi đi và cùng nơi đến. Nơi đi, nơi đến của chuyến lấy từ các dòng; giá cước tra theo đúng tuyến đó.',
+    why: 'Xe giao nhiều điểm (cùng nơi đi, nhiều nơi đến) hiện phải tách thành nhiều chuyến.',
+    opts: [{ l: 'Chỉ ghép cùng nơi đi và cùng nơi đến', keep: true }, { l: 'Cho cùng nơi đi, nhiều nơi đến; giá cước theo nơi đến được chọn (ghi cách chọn)' }, { l: 'Nơi đi, nơi đến của chuyến chọn tay, ghép dòng tự do' }] },
+  { id: 'Q17', g: 3, p: 'sau', t: 'Chuyến ở trạng thái Tạo mới',
+    now: 'Chuyến có 3 trạng thái: Tạo mới, Đang booking, Đã nhận hàng. Chuyến Tạo mới hoặc Đang booking thì các dòng yêu cầu trong chuyến đều là Đang booking; chuyến Đã nhận hàng thì dòng là Đã nhận hàng. Chuyến mới mặc định Đang booking.',
+    why: 'Chưa rõ Tạo mới khác Đang booking ở điểm nào đối với người yêu cầu.',
+    opts: [{ l: 'Tạo mới và Đang booking đều làm dòng thành Đang booking', keep: true }, { l: 'Chuyến Tạo mới là bản nháp: dòng vẫn hiện Chờ xác nhận với người yêu cầu (nhưng đã giữ cho chuyến)' }] },
+  { id: 'Q18', g: 3, p: 'som', t: 'Khóa chuyến đã nhận hàng',
+    now: 'Chuyến ở mọi trạng thái, kể cả Đã nhận hàng, vẫn sửa và xóa được (điều phối, quản trị).',
+    why: 'Sửa chuyến đã chốt sẽ làm đổi số liệu báo cáo các tháng trước.',
+    opts: [{ l: 'Sửa, xóa được ở mọi trạng thái', keep: true }, { l: 'Khóa chuyến Đã nhận hàng; chỉ Quản trị mở lại' }, { l: 'Khóa khi đã nhập Số hóa đơn' }] },
+  { id: 'Q19', g: 3, p: 'som', t: 'Đơn vị hạch toán trên từng dòng của chuyến',
+    now: 'Chọn trên từng dòng, không bắt buộc. Dòng để trống gom vào "Chưa xác định" trong Báo cáo vận chuyển.',
+    why: 'Báo cáo vận chuyển lấy chi phí theo đơn vị này; để trống nhiều thì báo cáo không dùng được.',
+    opts: [{ l: 'Không bắt buộc', keep: true }, { l: 'Bắt buộc khi lưu chuyến' }, { l: 'Bắt buộc khi chuyển chuyến sang Đã nhận hàng' }, { l: 'Tự lấy mặc định theo khách hàng của dòng (cần bảng gán khách hàng → đơn vị)' }] },
+
+  // ---- 5. Báo cáo
+  { id: 'Q20', g: 4, p: 'tien', t: 'Báo cáo vận chuyển tính chuyến ở trạng thái nào',
+    now: 'Tính mọi chuyến trong kỳ, kể cả chuyến Tạo mới và Đang booking.',
+    why: 'Chuyến chưa nhận hàng có thể còn đổi giá, đổi chi phí.',
+    opts: [{ l: 'Mọi trạng thái', keep: true }, { l: 'Chỉ chuyến Đã nhận hàng' }, { l: 'Đang booking và Đã nhận hàng' }] },
+  { id: 'Q21', g: 4, p: 'tien', t: 'Tháng của báo cáo vận chuyển tính theo ngày nào',
+    now: 'Theo Ngày lập chuyến.',
+    why: 'Chuyến lập ngày 30 nhận hàng ngày 2 tháng sau sẽ rơi vào tháng khác nhau.',
+    opts: [{ l: 'Ngày lập chuyến', keep: true }, { l: 'Ngày nhận' }, { l: 'Ngày hạ' }] },
+  { id: 'Q22', g: 4, p: 'som', t: 'Cột "Số chuyến/lô" đếm cái gì',
+    now: 'Số chuyến có hàng của đơn vị trong tháng. Dòng Tổng cộng đếm mỗi chuyến một lần (chuyến chở hàng của hai đơn vị không bị đếm hai lần).',
+    why: 'Chữ "chuyến/lô" có thể hiểu là số chuyến hoặc số lô hàng.',
+    opts: [{ l: 'Số chuyến', keep: true }, { l: 'Số lô = số dòng giao nhận' }, { l: 'Số yêu cầu book xe' }] },
+  { id: 'Q23', g: 4, p: 'sau', t: 'Mẫu file Excel xuất ra',
+    now: 'Xuất theo mẫu đơn giản: tiêu đề, khoảng ngày, bảng như trên màn hình, định dạng số. Chưa theo đúng bố cục file "Bao Cao Van Chuyen 2026 New.xlsm".',
+    why: 'Nếu kế toán dán số liệu vào file cũ thì cần giống bố cục.',
+    opts: [{ l: 'Mẫu đơn giản như hiện tại', keep: true }, { l: 'Phải theo đúng mẫu file Excel hiện hành (ghi sheet cần giống)' }] },
+
+  // ---- 6. Danh mục và dữ liệu ban đầu
+  { id: 'Q24', g: 5, p: 'som', t: 'Định dạng mã tự sinh',
+    now: 'Yêu cầu: YC202612-001, chuyến: VC202612-001 (năm tháng theo ngày yêu cầu / ngày lập, số thứ tự đánh lại mỗi tháng). Danh mục: DD0001 (địa điểm), CP0001 (loại chi phí), NCC0001 (nhà vận chuyển); bản demo dùng D001, CP001, NCC001. Mã khách hàng, đơn vị hạch toán nhập tay.',
+    why: 'Đổi định dạng sau khi đã có dữ liệu thật sẽ có hai kiểu mã lẫn nhau.',
+    opts: [{ l: 'Giữ định dạng hiện tại', keep: true }, { l: 'Theo bản demo (D001, CP001, NCC001)' }] },
+  { id: 'Q25', g: 5, p: 'sau', t: 'Đồng bộ Khách hàng, Đơn vị hạch toán từ BRAVO',
+    now: 'Đang nhập tay trên TMS (cột Nguồn = Nhập tay). Đồng bộ từ BRAVO để giai đoạn sau.',
+    why: 'Cần biết nguồn dữ liệu (view hoặc database trung gian), tần suất và ai cấp quyền đọc.',
+    opts: [{ l: 'Giai đoạn sau, giai đoạn này nhập tay', keep: true }, { l: 'Làm ngay giai đoạn này (ghi nguồn, tần suất, người cấp quyền)' }] },
+  { id: 'Q26', g: 5, p: 'som', t: 'Nhập dữ liệu ban đầu từ Excel',
+    now: 'Chưa có chức năng nhập từ Excel: danh mục và bảng giá nhập tay trên màn hình.',
+    why: 'Bảng giá nhiều tuyến nhập tay sẽ lâu và dễ sai.',
+    opts: [{ l: 'Nhập tay trên màn hình', keep: true }, { l: 'Cần nhập danh mục từ Excel' }, { l: 'Cần nhập cả danh mục và bảng giá từ Excel (gửi file mẫu)' }] },
+
+  // ---- 7. Tài khoản và vận hành
+  { id: 'Q27', g: 6, p: 'som', t: 'Cách đăng nhập',
+    now: 'TMS có tài khoản riêng, Quản trị tạo ở màn Người dùng. Không liên kết với tài khoản MES hay tài khoản Windows/AD.',
+    why: 'Người dùng phải nhớ thêm một mật khẩu.',
+    opts: [{ l: 'Tài khoản riêng của TMS', keep: true }, { l: 'Dùng chung tài khoản MES' }, { l: 'Đăng nhập bằng tài khoản Windows/AD' }] },
+  { id: 'Q28', g: 6, p: 'sau', t: 'Các vai trò người dùng',
+    now: '3 vai trò. Quản trị: mọi thứ. Điều phối vận chuyển: danh mục, bảng giá, chuyến, mọi yêu cầu, hai báo cáo. Người yêu cầu: yêu cầu của mình, xem Báo cáo chi tiết.',
+    why: 'Kế toán hoặc quản lý có thể chỉ cần xem báo cáo.',
+    opts: [{ l: 'Đủ 3 vai trò', keep: true }, { l: 'Thêm vai trò chỉ xem báo cáo (ví dụ kế toán)' }] },
+  { id: 'Q29', g: 6, p: 'sau', t: 'Thời hạn phiên đăng nhập và khóa tài khoản',
+    now: 'Phiên đăng nhập giữ 7 ngày (đóng trình duyệt vẫn còn). Sai mật khẩu 5 lần liên tiếp thì khóa 15 phút. Đổi được trong file .env, không cần sửa code.',
+    why: 'Theo quy định an toàn thông tin của công ty.',
+    opts: [{ l: 'Giữ 7 ngày, 5 lần, 15 phút', keep: true }, { l: 'Đổi (ghi số ngày, số lần, số phút)' }] },
+  { id: 'Q30', g: 6, p: 'som', t: 'Máy chủ và cách truy cập',
+    now: 'Dự kiến chạy chung máy chủ Ubuntu với MES, cổng 3100, database TMS_VSN, người dùng vào http://<IP máy chủ>:3100 trong mạng nội bộ.',
+    why: 'Cần biết trước khi triển khai lần đầu.',
+    opts: [{ l: 'Chung máy chủ MES, HTTP cổng 3100', keep: true }, { l: 'Chung máy chủ MES, HTTPS qua Nginx (ghi tên miền)' }, { l: 'Máy chủ khác (ghi tên máy, hệ điều hành)' }] },
+  { id: 'Q31', g: 6, p: 'som', t: 'Kho mã nguồn (git)',
+    now: 'Thư mục TMS chưa là git repo, chưa commit. Lệnh triển khai build từ commit git nên cần repo trên Gitea trước khi lên máy chủ.',
+    why: 'Không có repo thì chưa triển khai được.',
+    opts: [{ l: 'Tạo repo mới trên Gitea hq5 (ghi URL)' }, { l: 'Đã có repo (ghi URL)' }, { l: 'Claude chạy git init và commit lần đầu, tôi tự tạo repo và push' }] },
+];
+
+const OTHER = 'other';
+const STORE = 'tms-cau-hoi-xac-nhan-v1';
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+let state = { responder: '', answers: {} };
+try {
+  const saved = JSON.parse(localStorage.getItem(STORE) || 'null');
+  if (saved && typeof saved === 'object') state = { responder: saved.responder || '', answers: saved.answers || {} };
+} catch (e) { /* trình duyệt chặn localStorage: vẫn dùng được, chỉ không tự lưu */ }
+
+function save() {
+  try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (e) { /* bỏ qua */ }
+}
+const ans = (id) => state.answers[id] || { choice: null, note: '' };
+const isAnswered = (a) => a.choice !== null || a.note.trim() !== '';
+const needsNote = (a) => a.choice === OTHER && a.note.trim() === '';
+
+// ---------- Dựng giao diện
+function render() {
+  const box = $('questions');
+  box.innerHTML = GROUPS.map((g, gi) => {
+    const qs = QUESTIONS.filter((q) => q.g === gi);
+    return `<section class="group" data-group="${gi}">
+      <h2>${gi + 1}. ${esc(g)}<span class="cnt" data-cnt="${gi}"></span></h2>
+      ${qs.map(card).join('')}
+    </section>`;
+  }).join('');
+  for (const q of QUESTIONS) bind(q);
+  $('responder').value = state.responder;
+  refresh();
+}
+
+function card(q) {
+  const a = ans(q.id);
+  const opts = [...q.opts.map((o, i) => ({ v: String(i), l: o.l, keep: o.keep })), { v: OTHER, l: 'Khác (ghi rõ ở ô bên dưới)' }];
+  return `<article class="card q" id="${q.id}" data-p="${q.p}">
+    <div class="q-head">
+      <span class="q-id">${q.id}</span>
+      <span class="q-title">${esc(q.t)}</span>
+      <span class="tag ${q.p}">${PRIORITY[q.p]}</span>
+      <span class="q-state" data-state></span>
+    </div>
+    <dl>
+      <dt>Hiện tại</dt><dd>${esc(q.now)}</dd>
+      <dt>Vì sao chốt</dt><dd>${esc(q.why)}</dd>
+    </dl>
+    <fieldset>
+      <legend>${q.id} ${esc(q.t)}</legend>
+      ${opts.map((o) => `<label class="opt${String(a.choice) === o.v ? ' checked' : ''}">
+        <input type="radio" name="${q.id}" value="${o.v}"${String(a.choice) === o.v ? ' checked' : ''}>
+        <span>${esc(o.l)}${o.keep ? '<span class="tag now">đang làm</span>' : ''}</span>
+      </label>`).join('')}
+    </fieldset>
+    <label class="note-label" for="${q.id}-note">Trả lời / ghi chú</label>
+    <textarea id="${q.id}-note" rows="2" placeholder="Ghi rõ nếu chọn Khác, hoặc bổ sung điều kiện, ví dụ, người quyết định...">${esc(a.note)}</textarea>
+    <div class="hint" data-hint hidden>Đã chọn Khác: hãy ghi rõ câu trả lời.</div>
+  </article>`;
+}
+
+function bind(q) {
+  const el = $(q.id);
+  el.querySelectorAll('input[type=radio]').forEach((r) => {
+    r.addEventListener('change', () => {
+      const a = ans(q.id);
+      a.choice = r.value === OTHER ? OTHER : Number(r.value);
+      state.answers[q.id] = a;
+      el.querySelectorAll('.opt').forEach((o) => o.classList.toggle('checked', o.querySelector('input').checked));
+      if (a.choice === OTHER) $(`${q.id}-note`).focus();
+      save();
+      refresh();
+    });
+  });
+  $(`${q.id}-note`).addEventListener('input', (e) => {
+    const a = ans(q.id);
+    a.note = e.target.value;
+    state.answers[q.id] = a;
+    save();
+    refresh();
+  });
+}
+
+function refresh() {
+  let done = 0;
+  for (const q of QUESTIONS) {
+    const a = ans(q.id);
+    const el = $(q.id);
+    const ok = isAnswered(a);
+    if (ok) done++;
+    el.classList.toggle('done', ok && !needsNote(a));
+    el.classList.toggle('need', needsNote(a));
+    el.querySelector('[data-state]').textContent = ok && !needsNote(a) ? '✓ Đã trả lời' : '';
+    el.querySelector('[data-hint]').hidden = !needsNote(a);
+  }
+  GROUPS.forEach((_, gi) => {
+    const qs = QUESTIONS.filter((q) => q.g === gi);
+    const n = qs.filter((q) => isAnswered(ans(q.id))).length;
+    document.querySelector(`[data-cnt="${gi}"]`).textContent = `${n}/${qs.length}`;
+  });
+  $('progressText').textContent = `${done}/${QUESTIONS.length} đã trả lời`;
+  $('meter').style.width = `${(done / QUESTIONS.length) * 100}%`;
+  applyFilter();
+  if (!$('preview').hidden) $('previewText').value = buildText();
+}
+
+function applyFilter() {
+  const f = $('filter').value;
+  for (const q of QUESTIONS) {
+    const a = ans(q.id);
+    const show = f === 'all' || (f === 'open' && (!isAnswered(a) || needsNote(a))) || q.p === f;
+    $(q.id).hidden = !show;
+  }
+  document.querySelectorAll('.group').forEach((s) => {
+    s.hidden = ![...s.querySelectorAll('.q')].some((c) => !c.hidden);
+  });
+}
+
+// ---------- Văn bản để dán vào phiên chat sau
+function answerLabel(q, a) {
+  if (a.choice === OTHER) return 'Khác';
+  if (a.choice === null) return '';
+  const o = q.opts[a.choice];
+  return o ? o.l : '';
+}
+
+function buildText() {
+  const today = new Date().toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  const out = [
+    'TRẢ LỜI CÂU HỎI CẦN XÁC NHẬN – TMS HQ5_VSN (file docs/CAU-HOI-XAC-NHAN.html, bản 09/12/2026)',
+    'Dự án: d:\\Thispc\\WorkSpace-BuildWeb\\TMS. Quy tắc hiện hành: docs/NGHIEP-VU.md.',
+    'Việc cần làm: cập nhật code, test và tài liệu theo các câu trả lời dưới đây. Câu chưa trả lời: giữ nguyên cách đang làm.',
+  ];
+  if (state.responder.trim()) out.push(`Người trả lời: ${state.responder.trim()}`);
+  out.push(`Ngày: ${today}`, '');
+
+  const keep = [], change = [], noteOnly = [], open = [];
+  for (const q of QUESTIONS) {
+    const a = ans(q.id);
+    if (!isAnswered(a)) { open.push(q.id); continue; }
+    if (a.choice === null) { noteOnly.push({ q, a }); continue; }
+    const opt = a.choice !== OTHER ? q.opts[a.choice] : null;
+    if (opt && opt.keep) keep.push({ q, a }); else change.push({ q, a });
+  }
+  const oneLine = (s) => s.trim().replace(/\s*\n\s*/g, ' / ');
+
+  if (change.length) {
+    out.push(`== CẦN THAY ĐỔI / LÀM THÊM (${change.length}) ==`);
+    for (const { q, a } of change) {
+      out.push(`[${q.id}] ${q.t}`);
+      out.push(`- Hiện tại: ${q.now}`);
+      const label = answerLabel(q, a);
+      if (label) out.push(`- Trả lời: ${label}${a.choice === OTHER && !a.note.trim() ? ' (chưa ghi rõ)' : ''}`);
+      if (a.note.trim()) out.push(`- Ghi chú: ${oneLine(a.note)}`);
+      out.push('');
+    }
+  }
+  if (keep.length) {
+    out.push(`== GIỮ NHƯ HIỆN TẠI (${keep.length}) ==`);
+    for (const { q, a } of keep) {
+      out.push(`[${q.id}] ${q.t}: ${answerLabel(q, a)}.${a.note.trim() ? ` Ghi chú: ${oneLine(a.note)}` : ''}`);
+    }
+    out.push('');
+  }
+  if (noteOnly.length) {
+    out.push(`== CÓ GHI CHÚ, CHƯA CHỌN PHƯƠNG ÁN (${noteOnly.length}) – tạm giữ như hiện tại, đọc ghi chú để biết có cần hỏi lại ==`);
+    for (const { q, a } of noteOnly) out.push(`[${q.id}] ${q.t}: ${oneLine(a.note)}`);
+    out.push('');
+  }
+  out.push(open.length ? `Chưa trả lời (giữ như hiện tại): ${open.join(', ')}` : 'Đã trả lời đủ các câu.');
+  out.push(`Tổng: ${QUESTIONS.length - open.length}/${QUESTIONS.length} câu đã trả lời.`);
+  return out.join('\n');
+}
+
+async function copyText() {
+  const text = buildText();
+  let ok = false;
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      ok = true;
+    }
+  } catch (e) { ok = false; }
+  if (!ok) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    ta.remove();
+  }
+  if (ok) {
+    toast('Đã copy. Dán (Ctrl+V) vào ô chat của phiên sau.');
+  } else {
+    showPreview(true);
+    $('previewText').focus();
+    $('previewText').select();
+    toast('Trình duyệt không cho copy tự động: văn bản đã được chọn sẵn, nhấn Ctrl+C.');
+  }
+}
+
+function showPreview(show) {
+  $('preview').hidden = !show;
+  $('btnPreview').setAttribute('aria-expanded', String(show));
+  $('btnPreview').textContent = show ? 'Ẩn xem trước' : 'Xem trước';
+  if (show) {
+    $('previewText').value = buildText();
+    $('preview').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+
+let toastTimer;
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 3200);
+}
+
+$('btnCopy').addEventListener('click', copyText);
+$('btnCopy2').addEventListener('click', copyText);
+$('btnPreview').addEventListener('click', () => showPreview($('preview').hidden));
+$('filter').addEventListener('change', applyFilter);
+$('responder').addEventListener('input', (e) => {
+  state.responder = e.target.value;
+  save();
+  if (!$('preview').hidden) $('previewText').value = buildText();
+});
+$('btnClear').addEventListener('click', () => {
+  if (!confirm('Xóa toàn bộ câu trả lời đã điền? Không hoàn tác được.')) return;
+  state = { responder: '', answers: {} };
+  save();
+  render();
+  toast('Đã xóa câu trả lời.');
+});
+
+render();
+</script>
+</body>
+</html>
