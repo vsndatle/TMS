@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hướng dẫn triển khai TMS</title>
+<style>
+  :root {
+    --bg: #f3f4f6; --card: #ffffff; --text: #111827; --muted: #4b5563; --line: #e5e7eb;
+    --brand: #0869ce; --brand-ink: #0a58a8; --on-brand: #ffffff; --code-bg: #1f2937; --code-text: #f9fafb;
+    --warn-bg: #fff7ed; --warn-line: #fdba74; --ok-bg: #ecfdf5; --ok-line: #6ee7b7;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111315; --card: #1b1d20; --text: #e5e7eb; --muted: #9ca3af; --line: #2f3236;
+      --brand-ink: #7cb8f5; --code-bg: #0b0d0f; --warn-bg: #2a1d10; --warn-line: #9a5a17;
+      --ok-bg: #0f241c; --ok-line: #23704f;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 "Segoe UI", system-ui, -apple-system, sans-serif; }
+  header { background: #1e293b; color: #fff; padding: 20px 16px; border-bottom: 4px solid var(--brand); }
+  header h1 { margin: 0 auto; max-width: 860px; font-size: 22px; }
+  header p { margin: 4px auto 0; max-width: 860px; color: #d1d5db; font-size: 14px; }
+  header code { background: #334155; color: #fff; }
+  main { max-width: 860px; margin: 0 auto; padding: 20px 16px 48px; overflow-wrap: anywhere; }
+  nav { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+  nav a { flex: 1 1 260px; text-decoration: none; color: var(--text); background: var(--card); border: 1px solid var(--line); border-left: 6px solid var(--brand); border-radius: 10px; padding: 14px 16px; }
+  nav a b { display: block; font-size: 18px; }
+  nav a span { color: var(--muted); font-size: 14px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-bottom: 20px; }
+  h2 { margin: 0 0 4px; font-size: 21px; }
+  h2 + p { margin-top: 0; color: var(--muted); }
+  ol.steps { list-style: none; padding: 0; margin: 16px 0 0; counter-reset: s; }
+  ol.steps > li { counter-increment: s; position: relative; padding: 0 0 18px 48px; }
+  ol.steps > li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 32px; height: 32px; border-radius: 50%; background: var(--brand); color: var(--on-brand); font-weight: 700; display: grid; place-items: center; }
+  /* Chỉ tiêu đề bước (thẻ b đầu tiên) xuống dòng riêng; chữ đậm trong câu vẫn nằm cùng dòng */
+  ol.steps > li > b:first-child { display: block; font-size: 17px; margin-bottom: 2px; }
+  .who { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 10px; margin-left: 6px; vertical-align: 2px; border: 1px solid var(--line); color: var(--muted); }
+  .cmd { position: relative; margin: 8px 0; }
+  .cmd pre { margin: 0; background: var(--code-bg); color: var(--code-text); padding: 12px 84px 12px 14px; border-radius: 8px; overflow-x: auto; font: 14px/1.5 Consolas, "Cascadia Mono", monospace; }
+  .cmd button { position: absolute; top: 8px; right: 8px; border: 0; border-radius: 6px; padding: 4px 10px; background: var(--brand); color: var(--on-brand); font: 600 13px "Segoe UI", system-ui, sans-serif; cursor: pointer; }
+  .cmd button:focus-visible { outline: 3px solid #f59e0b; outline-offset: 2px; }
+  pre.out { margin: 8px 0; background: var(--bg); color: var(--text); border: 1px solid var(--line); padding: 10px 14px; border-radius: 8px; overflow-x: auto; font: 14px/1.5 Consolas, "Cascadia Mono", monospace; }
+  h3 { margin: 22px 0 4px; font-size: 17px; }
+  ul { padding-left: 22px; }
+  li + li { margin-top: 4px; }
+  code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 0.92em; background: var(--line); padding: 1px 5px; border-radius: 4px; }
+  .note { border-radius: 8px; padding: 10px 14px; margin: 10px 0; border: 1px solid var(--warn-line); background: var(--warn-bg); }
+  .ok { border-color: var(--ok-line); background: var(--ok-bg); }
+  .muted { color: var(--muted); font-size: 14px; }
+  /* fixed: khối lệnh trong ô cuộn ngang, không kéo bảng rộng quá màn điện thoại */
+  table { width: 100%; border-collapse: collapse; font-size: 15px; table-layout: fixed; }
+  td { border-top: 1px solid var(--line); padding: 8px 6px; vertical-align: top; }
+  td:first-child { width: 34%; }
+  .dirs td:first-child { font-weight: 600; }
+  details { margin-top: 8px; }
+  summary { cursor: pointer; color: var(--brand-ink); font-weight: 600; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Hướng dẫn triển khai TMS lên máy chủ</h1>
+  <p>Máy chủ <b>Linux 10.0.0.136</b>, người dùng vào <b>http://10.0.0.136:8088</b>. Mã nguồn ở <b>/opt/tms/src</b>, web chạy từ <b>/opt/tms/run</b>, chạy bằng tài khoản Linux <b>tms</b>, database <b>TMS_VSN</b>.</p>
+  <p>Vào máy chủ bằng SSH với tài khoản quản trị (có sudo), rồi chuyển sang tài khoản tms bằng <code>sudo -iu tms</code>. Các lệnh dưới chạy bằng tài khoản tms, trừ bước ghi <b>Quản trị</b> hoặc <b>Máy dev</b>.</p>
+</header>
+<main>
+  <nav>
+    <a href="#lan-dau"><b>1. Triển khai lần đầu</b><span>Làm một lần, khi máy chủ chưa có TMS</span></a>
+    <a href="#cap-nhat"><b>2. Có code mới</b><span>Làm mỗi lần cập nhật, một lệnh</span></a>
+    <a href="#cau-hinh"><b>3. File cấu hình .env</b><span>Cần những dòng gì, sửa xong làm gì</span></a>
+    <a href="#phien-ban"><b>4. Phiên bản, quay về bản cũ</b><span>Xem đang chạy bản nào, lùi khi bản mới lỗi</span></a>
+    <a href="#su-co"><b>5. Khi có vấn đề</b><span>Script báo lỗi, cảnh báo thì làm gì</span></a>
+  </nav>
+
+  <section id="hai-thu-muc">
+    <h2>Hai thư mục trên máy chủ</h2>
+    <p>Mỗi thư mục một việc, không dùng lẫn.</p>
+    <table class="dirs">
+      <tr><td><code>/opt/tms/src</code><br><span class="muted">mã nguồn (bản git clone)</span></td>
+        <td>Chỉ để lấy code mới và gõ lệnh triển khai. Web không chạy từ đây. <b>Không sửa file</b> trong thư mục này: có file bị sửa thì lần cập nhật sau script không lấy được code.</td></tr>
+      <tr><td><code>/opt/tms/run</code><br><span class="muted">nơi web chạy</span></td>
+        <td>Script tạo và quản lý. Mỗi lần cập nhật là một bản riêng trong <code>releases/</code>. Người vận hành chỉ sửa đúng một file: <code>shared/.env</code> (<a href="#cau-hinh">mục 3</a>).</td></tr>
+    </table>
+    <div class="note ok"><b>Vì sao tách hai thư mục?</b> Script cài gói, build bản mới trong <code>/opt/tms/run/releases/&lt;ngày-giờ&gt;</code> trong lúc bản cũ vẫn chạy, xong mới chuyển web sang bản mới bằng <code>pm2 reload</code>: tiến trình mới lên rồi tiến trình cũ mới tắt, web không bị hạ. Bản cũ vẫn nằm trên đĩa nên quay về chỉ mất vài giây.</div>
+  </section>
+
+  <section id="lan-dau">
+    <h2>1. Triển khai lần đầu</h2>
+    <p>Làm một lần. Máy chủ chưa có TMS nên không ảnh hưởng ai. Mất khoảng 30–60 phút, phần lớn là chờ cài đặt, build.</p>
+    <ol class="steps">
+      <li>
+        <b>Đưa code lên repo <span class="who">Máy dev</span></b>
+        Tạo repo <b>trống</b> cho TMS trên máy chủ git của công ty (không tick tạo README, .gitignore). Trên máy dev mở PowerShell trong thư mục mã nguồn TMS:
+        <div class="cmd"><pre>git remote add origin &lt;địa chỉ repo TMS&gt;
+git push -u origin main</pre><button type="button">Chép</button></div>
+        Máy chủ chỉ lấy code <b>đã commit và push</b> lên nhánh <code>main</code>. Code đang sửa trên máy dev mà chưa push thì không lên máy chủ.
+      </li>
+      <li>
+        <b>Kiểm máy chủ <span class="who">Quản trị</span></b>
+        <div class="cmd"><pre>ssh &lt;tài khoản quản trị&gt;@10.0.0.136</pre><button type="button">Chép</button></div>
+        <div class="cmd"><pre>node -v
+npm -v
+git --version
+pm2 -v
+timedatectl | grep "Time zone"
+npm ping
+sudo ss -ltnp | grep ':8088 '</pre><button type="button">Chép</button></div>
+        Cần thấy:
+        <ul>
+          <li>Node <code>v22.x</code> (từ 22 trở lên), có npm, git; pm2 <code>7.0.4</code>.</li>
+          <li><code>Time zone: Asia/Ho_Chi_Minh</code>: ngày lập chuyến, báo cáo theo tháng tính theo giờ máy.</li>
+          <li><code>npm ping</code> báo <code>PONG</code>: máy ra được Internet để cài gói lúc build.</li>
+          <li>Lệnh cuối <b>không in gì</b>: cổng 8088 còn trống. In ra một dòng thì chương trình khác đang dùng cổng: dừng lại, hỏi người viết code.</li>
+        </ul>
+        <details>
+          <summary>Thiếu Node.js, git, pm2 hoặc sai múi giờ (Ubuntu/Debian)</summary>
+          <div class="cmd"><pre>sudo timedatectl set-timezone Asia/Ho_Chi_Minh
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt install -y nodejs git
+sudo npm install -g pm2@7.0.4
+node -v &amp;&amp; pm2 -v</pre><button type="button">Chép</button></div>
+          <p class="muted">Máy dùng hệ điều hành khác Ubuntu/Debian: cài Node.js 22 theo trang nodejs.org, rồi chạy hai dòng <code>npm install -g pm2@7.0.4</code> và kiểm như trên.</p>
+        </details>
+      </li>
+      <li>
+        <b>Tạo database và login SQL <span class="who">Quản trị CSDL</span></b>
+        SQL Server có thể nằm trên chính 10.0.0.136 hoặc máy khác. Người có quyền <code>sysadmin</code> chạy đoạn dưới bằng SSMS hoặc <code>sqlcmd</code>, thay <code>&lt;mật khẩu&gt;</code> bằng mật khẩu mạnh. Cất mật khẩu vào nơi lưu mật khẩu của công ty, không gửi qua chat.
+        <div class="cmd"><pre>CREATE LOGIN tms_app WITH PASSWORD = N'&lt;mật khẩu&gt;', CHECK_POLICY = ON;
+GO
+IF DB_ID(N'TMS_VSN') IS NULL CREATE DATABASE TMS_VSN;
+GO
+USE TMS_VSN;
+CREATE USER tms_app FOR LOGIN tms_app;
+ALTER ROLE db_owner ADD MEMBER tms_app;
+GO</pre><button type="button">Chép</button></div>
+        <ul>
+          <li>Dùng <code>sqlcmd</code>: ghi đoạn trên vào file <code>create-tms.sql</code>, chạy <code>sqlcmd -S &lt;máy SQL Server&gt; -U sa -C -i create-tms.sql</code> (lệnh hỏi mật khẩu <code>sa</code>), chạy xong xóa file.</li>
+          <li>SQL Server phải bật đăng nhập bằng tài khoản SQL (<i>SQL Server and Windows Authentication mode</i>).</li>
+          <li>Nên tạo database cùng collation với các database khác trên máy SQL Server. Cột chữ của TMS đều là <code>NVARCHAR</code> nên tiếng Việt lưu đúng với mọi collation.</li>
+          <li>SQL Server ở máy khác: máy đó phải cho 10.0.0.136 kết nối cổng 1433. Kiểm từ 10.0.0.136:
+            <div class="cmd"><pre>timeout 3 bash -c '&lt;/dev/tcp/&lt;máy SQL Server&gt;/1433' &amp;&amp; echo "Kết nối được" || echo "KHÔNG kết nối được"</pre><button type="button">Chép</button></div></li>
+        </ul>
+      </li>
+      <li>
+        <b>Tạo tài khoản Linux tms, lấy mã nguồn <span class="who">Quản trị</span></b>
+        <div class="cmd"><pre>sudo adduser --disabled-password --gecos "" tms
+sudo mkdir -p /opt/tms
+sudo chown tms:tms /opt/tms
+sudo -iu tms</pre><button type="button">Chép</button></div>
+        Dòng cuối chuyển sang tài khoản tms. Từ đây chạy bằng tài khoản tms:
+        <div class="cmd"><pre>git clone &lt;địa chỉ repo TMS&gt; /opt/tms/src
+git -C /opt/tms/src log --oneline -1</pre><button type="button">Chép</button></div>
+        Dòng cuối phải in commit mới nhất vừa push ở bước 1.
+        <details>
+          <summary>Repo riêng tư: cho máy chủ đọc repo bằng deploy key</summary>
+          <p>Chạy bằng tài khoản tms, trước lệnh <code>git clone</code>:</p>
+          <div class="cmd"><pre>ssh-keygen -t ed25519 -N "" -C "tms@10.0.0.136" -f ~/.ssh/id_ed25519
+cat ~/.ssh/id_ed25519.pub</pre><button type="button">Chép</button></div>
+          <ul>
+            <li>Chép dòng <code>ssh-ed25519 ...</code> vừa in vào repo: <i>Settings › Deploy keys</i> › thêm khóa, <b>không</b> cho quyền ghi.</li>
+            <li>Clone bằng địa chỉ SSH của repo (dạng <code>git@&lt;máy git&gt;:&lt;nhóm&gt;/&lt;repo&gt;.git</code>). Lần đầu git hỏi <code>Are you sure you want to continue connecting</code> thì gõ <code>yes</code>.</li>
+            <li>Không lưu mật khẩu tài khoản git cá nhân trên máy chủ.</li>
+          </ul>
+        </details>
+      </li>
+      <li>
+        <b>Tạo cấu hình, triển khai lần đầu</b>
+        <div class="cmd"><pre>cd /opt/tms/src
+bash deploy/install-linux.sh --root /opt/tms/run --deploy</pre><button type="button">Chép</button></div>
+        Script kiểm công cụ, tạo file cấu hình <code>/opt/tms/run/shared/.env</code> (chỉ tài khoản tms đọc được), tự đặt <code>NODE_ENV=production</code>, <code>PORT=8088</code>, tự sinh <code>JWT_SECRET</code>, rồi hỏi:
+        <table>
+          <tr><td><code>Máy chủ SQL Server [127.0.0.1]</code></td><td>SQL Server trên chính 10.0.0.136: Enter. Máy khác: gõ IP hoặc tên máy, <b>không</b> kèm tên instance.</td></tr>
+          <tr><td><code>Login SQL Server của TMS [tms_app]</code></td><td>Enter.</td></tr>
+          <tr><td><code>Mật khẩu login SQL Server</code></td><td>Mật khẩu của <code>tms_app</code> ở bước 3. Gõ hai lần, màn hình không hiện chữ.</td></tr>
+          <tr><td><code>Mật khẩu ban đầu của tài khoản admin</code></td><td>Tự đặt, ít nhất 8 ký tự, gõ hai lần. Dùng để đăng nhập lần đầu ở bước 8.</td></tr>
+          <tr><td><code>Chạy migrate rồi khởi động bản mới. Đã sao lưu database TMS chưa? (y/N)</code></td><td>Database mới tạo, chưa có dữ liệu: gõ <code>y</code>, Enter.</td></tr>
+        </table>
+        Script build vài phút, tạo bảng trong <code>TMS_VSN</code>, tạo tài khoản <code>admin</code>, chạy web. Thấy dòng <code>Đang chạy: ...</code> là xong.
+        <div class="note">
+          <ul>
+            <li>SQL Server dùng instance có tên (ví dụ <code>SQLEXPRESS</code>) hoặc cổng khác 1433: chạy lệnh trên <b>không có</b> <code>--deploy</code>, sửa <code>DB_INSTANCE</code> hoặc <code>DB_PORT</code> trong file cấu hình (<a href="#cau-hinh">mục 3</a>), rồi chạy <code>node deploy/deploy.cjs --root /opt/tms/run</code>.</li>
+            <li>Gõ sai, script dừng giữa chừng: chạy lại đúng lệnh trên. Giá trị đã nhập được giữ; muốn sửa thì sửa file cấu hình (<a href="#cau-hinh">mục 3</a>).</li>
+          </ul>
+        </div>
+        <details>
+          <summary>Muốn có dữ liệu mẫu để chạy thử (UAT)</summary>
+          <p>Chạy <code>bash deploy/install-linux.sh --root /opt/tms/run</code> (không có <code>--deploy</code>), mở file cấu hình sửa thành <code>SEED_SAMPLE_DATA=true</code>, rồi chạy <code>node deploy/deploy.cjs --root /opt/tms/run</code>.
+            Dữ liệu mẫu chỉ nạp khi database còn trống: danh mục, báo giá, yêu cầu book xe, chuyến, kèm tài khoản <code>dieuphoi</code>, <code>yeucau</code>, <code>yeucau2</code> dùng chung mật khẩu với <code>admin</code>.
+            Máy dùng thật thì <b>không</b> bật: dữ liệu mẫu lẫn vào dữ liệu thật.</p>
+        </details>
+      </li>
+      <li>
+        <b>Mở cổng 8088 <span class="who">Quản trị</span></b>
+        Gõ <code>exit</code> để về tài khoản quản trị, rồi:
+        <div class="cmd"><pre>sudo ufw status
+sudo ufw allow 8088/tcp</pre><button type="button">Chép</button></div>
+        Dòng đầu báo <code>Status: inactive</code> (tường lửa tắt) thì không cần dòng thứ hai. Máy dùng firewalld thay cho ufw: <code>sudo firewall-cmd --permanent --add-port=8088/tcp &amp;&amp; sudo firewall-cmd --reload</code>.
+      </li>
+      <li>
+        <b>Tự chạy khi khởi động lại máy <span class="who">Quản trị</span></b>
+        Vẫn ở tài khoản quản trị:
+        <div class="cmd"><pre>sudo env PATH=$PATH:/usr/bin pm2 startup systemd -u tms --hp /home/tms
+sudo -iu tms</pre><button type="button">Chép</button></div>
+        Lệnh đầu tạo dịch vụ <code>pm2-tms</code>, khởi động máy thì pm2 của tài khoản tms tự chạy lại web. Dòng thứ hai về tài khoản tms, chạy tiếp:
+        <div class="cmd"><pre>pm2 save
+pm2 install pm2-logrotate</pre><button type="button">Chép</button></div>
+        <span class="muted"><code>pm2 save</code> ghi lại danh sách app để tự chạy; <code>pm2-logrotate</code> cắt file log, không để đầy đĩa. Mỗi tài khoản Linux có pm2 riêng: nếu máy cũng chạy ứng dụng khác bằng pm2 thì không ảnh hưởng.</span>
+      </li>
+      <li>
+        <b>Kiểm tra</b>
+        <div class="cmd"><pre>curl -s http://127.0.0.1:8088/api/v1/health
+pm2 ls
+node /opt/tms/src/deploy/deploy.cjs --root /opt/tms/run --status
+tail -n 30 /opt/tms/run/logs/tms-error.log</pre><button type="button">Chép</button></div>
+        <ul>
+          <li>Dòng đầu in <code>{"status":"ok"}</code>.</li>
+          <li><code>pm2 ls</code>: app <code>tms</code>, mode <code>cluster</code>, status <code>online</code>.</li>
+          <li>Kết quả <code>--status</code> có <code>pm2: online (theo ecosystem)</code> và <code>Kiểm sống http://127.0.0.1:8088/api/v1/health: ok</code>.</li>
+          <li>File log lỗi không có lỗi lúc khởi động (file trống cũng được).</li>
+          <li>Từ máy khác trong mạng mở <b>http://10.0.0.136:8088</b>, đăng nhập <code>admin</code> bằng mật khẩu đặt ở bước 5, <b>đổi mật khẩu ngay</b> (menu tài khoản › Đổi mật khẩu). Bấm F5: vẫn còn đăng nhập.</li>
+        </ul>
+      </li>
+      <li>
+        <b>Bắt đầu dùng</b>
+        <ul>
+          <li><b>Quản trị › Người dùng</b>: tạo tài khoản. Vai trò <i>Điều phối vận chuyển</i> cho bộ phận điều phối, <i>Người yêu cầu</i> cho người tạo yêu cầu book xe. Nên có ít nhất hai tài khoản <i>Quản trị</i>.</li>
+          <li>Nhập danh mục: Địa điểm, Loại chi phí, Nhà vận chuyển, Khách hàng, Đơn vị hạch toán; sau đó <b>Tuyến và giá cước</b>.</li>
+          <li>Báo giá phải được <b>duyệt</b> (nút <i>Lưu và duyệt</i>) thì chuyến mới lấy được giá.</li>
+        </ul>
+      </li>
+      <li>
+        <b>Sao lưu <span class="who">Quản trị CSDL</span></b>
+        <ul>
+          <li>Đưa database <code>TMS_VSN</code> vào lịch sao lưu (SQL Server Agent; bản Express thì <code>cron</code> + <code>sqlcmd</code>). Ví dụ một lần sao lưu, đường dẫn là thư mục trên máy SQL Server:
+            <div class="cmd"><pre>sqlcmd -S &lt;máy SQL Server&gt; -U &lt;login sao lưu&gt; -C -Q "BACKUP DATABASE [TMS_VSN] TO DISK = N'/var/opt/mssql/backup/TMS_VSN.bak' WITH INIT"</pre><button type="button">Chép</button></div></li>
+          <li>Cất một bản file <code>/opt/tms/run/shared/.env</code> ở nơi an toàn (có mật khẩu database). TMS không lưu file đính kèm nên không có thư mục dữ liệu nào khác.</li>
+          <li>Chép bản sao lưu sang máy khác, thử phục hồi ít nhất một lần.</li>
+        </ul>
+      </li>
+    </ol>
+  </section>
+
+  <section id="cap-nhat">
+    <h2>2. Có code mới</h2>
+    <p>Làm mỗi lần có bản mới. Không tự dừng pm2, không tự chạy <code>git pull</code>, <code>npm ci</code>, build: script làm hết.</p>
+    <ol class="steps">
+      <li>
+        <b>Commit, push <span class="who">Máy dev</span></b>
+        Người viết code commit rồi push lên nhánh <code>main</code>:
+        <div class="cmd"><pre>git push</pre><button type="button">Chép</button></div>
+        Script trên máy chủ chỉ đưa lên những gì đã push.
+      </li>
+      <li>
+        <b>Chạy một lệnh trên máy chủ</b>
+        <div class="cmd"><pre>ssh &lt;tài khoản quản trị&gt;@10.0.0.136
+sudo -iu tms</pre><button type="button">Chép</button></div>
+        <div class="cmd"><pre>cd /opt/tms/src
+node deploy/deploy.cjs --root /opt/tms/run</pre><button type="button">Chép</button></div>
+        Script tự lấy code mới, cài gói, build trong thư mục bản mới (web vẫn chạy bản cũ), chạy migrate nếu có, rồi chuyển web sang bản mới.
+      </li>
+      <li>
+        <b>Nếu script hỏi "Đã sao lưu database TMS chưa?"</b>
+        Nghĩa là bản mới có thay đổi database: script in danh sách dưới dòng <code>Migration mới:</code>, ví dụ <code>0003_....sql</code>. Sao lưu <code>TMS_VSN</code> (lệnh ở bước 10 mục 1) rồi gõ <code>y</code>, Enter.
+        <div class="note">Câu hỏi bắt đầu bằng <code>Bản cũ sẽ DỪNG trong lúc migrate</code>: web dừng trong lúc cập nhật database, thường vài giây đến một phút; script in <code>Thời gian web gián đoạn: khoảng ... giây</code>. Nên làm ngoài giờ.<br>
+          Người viết code báo bản này <b>chỉ thêm bảng, thêm cột</b> thì thêm <code>--online-migrate</code> vào cuối lệnh ở bước 2: web không dừng (script vẫn hỏi sao lưu).</div>
+        Không hỏi gì thì web không dừng chút nào.
+      </li>
+      <li>
+        <b>Xong</b>
+        Thấy dòng <code>Đang chạy: &lt;mã commit&gt; &lt;nội dung&gt;</code> là xong. Báo người dùng bấm F5.
+        Ghi vào sổ vận hành: ngày giờ và dòng <code>Đang chạy: ...</code> (<a href="#phien-ban">mục 4</a>).
+      </li>
+    </ol>
+    <ul class="muted">
+      <li>Script báo <code>Bản đang chạy đã là commit này. Vẫn triển khai lại?</code>: người viết code chưa push bản mới. Gõ <code>n</code>, chờ push rồi chạy lại.</li>
+      <li>Script báo <code>Cảnh báo: bản này thêm biến môi trường ...</code>: bản mới có thêm dòng cấu hình, xem <a href="#su-co">mục 5</a>.</li>
+    </ul>
+  </section>
+
+  <section id="cau-hinh">
+    <h2>3. File cấu hình .env</h2>
+    <p>Máy chủ chỉ có một file cấu hình: <code>/opt/tms/run/shared/.env</code>, chỉ tài khoản tms đọc được. Script tự chép file này vào từng bản. Không sửa bản chép trong <code>/opt/tms/run/current</code> hay <code>releases/</code>: lần triển khai sau sẽ ghi đè.</p>
+    <div class="cmd"><pre>nano /opt/tms/run/shared/.env</pre><button type="button">Chép</button></div>
+    <p class="muted">Trong nano: sửa xong bấm Ctrl+O, Enter để lưu, Ctrl+X để thoát.</p>
+
+    <h3>Mẫu cho máy chủ chạy http:// trong mạng nội bộ</h3>
+    <p class="muted">Script cài đặt đã điền sẵn. Mẫu dưới để đối chiếu; phần trong dấu &lt; &gt; là giá trị thật.</p>
+    <div class="cmd"><pre># Máy dùng thật
+NODE_ENV=production
+SEED_SAMPLE_DATA=false
+
+# SQL Server: login riêng của TMS, db_owner trên TMS_VSN
+DB_HOST=&lt;IP hoặc tên máy SQL Server, không kèm tên instance; cùng máy thì 127.0.0.1&gt;
+DB_PORT=1433
+DB_INSTANCE=
+DB_USER=tms_app
+DB_PASSWORD=&lt;mật khẩu&gt;
+DB_NAME=TMS_VSN
+DB_ENCRYPT=
+DB_TRUST_CERT=
+
+# Ứng dụng
+PORT=8088
+HOST=
+JWT_SECRET=&lt;chuỗi ngẫu nhiên, ít nhất 32 ký tự&gt;
+ADMIN_PASSWORD=&lt;mật khẩu ban đầu của admin, ít nhất 8 ký tự&gt;
+COOKIE_SECURE=false
+TRUST_PROXY=</pre><button type="button">Chép</button></div>
+
+    <h3>Từng dòng cần biết</h3>
+    <table>
+      <tr><td><code>NODE_ENV=production</code></td><td>Bắt buộc trên máy chủ: bật các chốt an toàn (bắt buộc <code>JWT_SECRET</code> đủ dài, không nạp dữ liệu mẫu). Chỉ ghi trong file này, <b>không</b> đặt thành biến môi trường của hệ điều hành: lúc build sẽ thiếu gói, build hỏng.</td></tr>
+      <tr><td><code>SEED_SAMPLE_DATA=false</code></td><td>Không nạp dữ liệu mẫu. Chỉ bật cho máy chạy thử (<a href="#lan-dau">mục 1</a>, bước 5).</td></tr>
+      <tr><td><code>DB_HOST</code>, <code>DB_PORT</code>, <code>DB_INSTANCE</code></td><td>Máy SQL Server. Instance có tên (ví dụ <code>SQLEXPRESS</code>): ghi vào <code>DB_INSTANCE</code>, khi đó <code>DB_PORT</code> bị bỏ qua và máy SQL Server phải chạy dịch vụ SQL Server Browser.</td></tr>
+      <tr><td><code>DB_ENCRYPT</code>, <code>DB_TRUST_CERT</code></td><td>Để trống. Chỉ đổi khi quản trị CSDL yêu cầu mã hóa kết nối.</td></tr>
+      <tr><td><code>JWT_SECRET</code></td><td>Script cài đặt tự sinh. Đặt một lần rồi giữ nguyên: đổi là mọi người bị đăng xuất. Cần tạo tay thì dùng:
+        <div class="cmd"><pre>openssl rand -base64 48</pre><button type="button">Chép</button></div></td></tr>
+      <tr><td><code>ADMIN_PASSWORD</code></td><td>Chỉ dùng khi database chưa có tài khoản quản trị nào (lần đầu). Về sau giữ hay xóa dòng này đều được; giữ <b>không</b> làm đổi mật khẩu <code>admin</code> đã đổi.</td></tr>
+      <tr><td><code>PORT=8088</code>, <code>HOST=</code></td><td>Web nghe cổng 8088 trên mọi địa chỉ của máy. Đổi cổng thì phải mở cổng mới ở tường lửa (<a href="#lan-dau">mục 1</a>, bước 6).</td></tr>
+      <tr><td><code>COOKIE_SECURE=false</code></td><td>Web mở bằng <code>http://</code> thì phải là <code>false</code>. Để sai thì tải lại trang là mất đăng nhập.</td></tr>
+      <tr><td><code>TRUST_PROXY</code></td><td>Để trống khi chạy thẳng như hiện nay. Khi có HTTPS qua Nginx trên cùng máy: <code>HOST=127.0.0.1</code>, <code>TRUST_PROXY=loopback</code>, <code>COOKIE_SECURE=true</code> (cấu hình Nginx: <code>docs/TRIEN-KHAI.md</code>, bước 5).</td></tr>
+      <tr><td>Các dòng khác trong file</td><td>Để trống là dùng mặc định: phiên đăng nhập 7 ngày, sai mật khẩu 5 lần thì khóa 15 phút. Dòng bật/tắt chỉ nhận <code>true</code>, <code>false</code> hoặc để trống; gõ <code>0</code>, <code>yes</code> là web không chạy.</td></tr>
+    </table>
+
+    <h3>Sửa file xong</h3>
+    <div class="cmd"><pre>cd /opt/tms/src
+node deploy/deploy.cjs --root /opt/tms/run --sync-env</pre><button type="button">Chép</button></div>
+    Script kiểm cấu hình trước; sai thì giữ cấu hình cũ, web không bị ảnh hưởng. Đúng thì web chạy lại với cấu hình mới, không dừng.
+  </section>
+
+  <section id="phien-ban">
+    <h2>4. Phiên bản, quay về bản cũ</h2>
+    <p>Mỗi lần triển khai là một bản riêng, đặt tên theo ngày giờ. Bản cũ vẫn nằm trên đĩa nên quay về chỉ mất vài giây, không phải build lại.</p>
+    <pre class="out">/opt/tms/run/
+  releases/20261209-150000/   một bản: code đúng commit, đã build, kèm .env
+  releases/20261215-090000/
+  current                     trỏ vào bản đang chạy
+  shared/.env                 file cấu hình duy nhất
+  logs/                       tms-out.log, tms-error.log
+  ecosystem.config.cjs        cấu hình pm2, script tự chép
+  .tms-deploy                 đánh dấu thư mục triển khai, không xóa</pre>
+
+    <h3>Xem đang chạy bản nào</h3>
+    <div class="cmd"><pre>cd /opt/tms/src
+node deploy/deploy.cjs --root /opt/tms/run --status</pre><button type="button">Chép</button></div>
+    Kết quả ví dụ, bản mới nhất ở trên:
+    <pre class="out">Thư mục triển khai: /opt/tms/run
+* 20261215-090000  a1b2c3d Sửa màn Chuyến vận chuyển
+  20261209-150000  2429de7 Khởi tạo TMS: quản lý yêu cầu book xe và chuyến vận chuyển
+pm2: online (theo ecosystem)
+Kiểm sống http://127.0.0.1:8088/api/v1/health: ok</pre>
+    <ul>
+      <li><code>*</code> là bản đang chạy. Sau tên bản là mã commit và nội dung commit người viết code ghi.</li>
+      <li>Bản có chữ <code>(build xong, chưa chạy được)</code> hoặc <code>(build lỗi hoặc đang làm)</code> là bản hỏng, không dùng để quay về.</li>
+      <li><code>Kiểm sống ...: không trả lời</code> nghĩa là web không chạy: xem <a href="#su-co">mục 5</a>.</li>
+    </ul>
+
+    <h3>Quay về bản trước</h3>
+    <div class="cmd"><pre>cd /opt/tms/src
+node deploy/deploy.cjs --root /opt/tms/run --rollback</pre><button type="button">Chép</button></div>
+    <ul>
+      <li>Script in bản đang chạy và bản sẽ quay về, rồi hỏi <code>Quay về bản trước?</code>: gõ <code>y</code>, Enter. Thấy <code>Đang chạy: ...</code> là xong, báo người dùng bấm F5.</li>
+      <li>Về bản <b>đã từng chạy được</b> gần nhất trước bản hiện tại. Chạy thêm lần nữa thì lùi tiếp một bản.</li>
+      <li>Bản quay về dùng file <code>shared/.env</code> hiện tại.</li>
+      <li>Bản mới vừa triển khai mà không khởi động được thì script tự quay về (khi lần đó không có thay đổi database), không cần chạy lệnh này.</li>
+      <li>Muốn lên lại bản mới nhất: làm như <a href="#cap-nhat">mục 2</a>.</li>
+    </ul>
+    <div class="note"><b>Database không quay về theo.</b> Code lùi được, nhưng thay đổi database (bảng, cột mới) đã chạy thì ở lại.
+      Nếu bản đang chạy có thay đổi database mà bản trước không có, <code>--rollback</code> in <code>Cảnh báo: database đã chạy migration mà bản trước không có</code> kèm danh sách file. Gặp cảnh báo này:
+      <ul>
+        <li>gõ <code>n</code> để hủy, hỏi người viết code bản trước có chạy được với database hiện tại không;</li>
+        <li>muốn lùi hẳn thì phải phục hồi bản sao lưu <code>TMS_VSN</code> chụp trước lần triển khai đó, dữ liệu nhập sau lúc sao lưu sẽ mất. Làm cùng người viết code.</li>
+      </ul>
+      Vì vậy: khi script hỏi <code>Đã sao lưu database TMS chưa?</code> thì sao lưu thật, và kiểm kỹ ngay sau khi lên bản mới.</div>
+
+    <h3>Số bản được giữ</h3>
+    Mặc định giữ <b>3 bản</b> đã chạy được, bản cũ hơn bị xóa ở lần triển khai sau. Muốn giữ nhiều hơn thì thêm <code>--keep 5</code> vào lệnh ở <a href="#cap-nhat">mục 2</a>, <b>lần nào cũng thêm</b>: lần nào thiếu thì lần đó dọn về 3 bản.
+
+    <h3>Về một bản cũ hơn (đã bị xóa)</h3>
+    Build lại từ lịch sử git, mất vài phút như một lần triển khai. Xem danh sách commit, lấy mã ở đầu dòng:
+    <div class="cmd"><pre>cd /opt/tms/src
+git log --oneline -20</pre><button type="button">Chép</button></div>
+    <div class="cmd"><pre>node deploy/deploy.cjs --root /opt/tms/run --ref &lt;mã commit hoặc tag&gt;</pre><button type="button">Chép</button></div>
+    <div class="note">Cách này <b>không</b> cảnh báo về database như <code>--rollback</code>. Bản còn giữ thì dùng <code>--rollback</code>; về bản cũ hơn nữa thì hỏi người viết code trước.</div>
+
+    <h3>Để dễ theo dõi</h3>
+    <ul>
+      <li>Mỗi lần triển khai hoặc quay về, ghi vào sổ: ngày giờ, tên bản (dòng <code>Đang chạy: ...</code>), lý do.</li>
+      <li>Người viết code: ghi nội dung commit rõ ràng (tránh <code>Update</code>), gắn tag cho bản đưa lên máy chủ (<code>git tag v1.0</code> rồi <code>git push --tags</code>). Khi đó quay về chỉ cần <code>--ref v1.0</code>.</li>
+    </ul>
+  </section>
+
+  <section id="su-co">
+    <h2>5. Khi có vấn đề</h2>
+    <p>Các lệnh trong bảng chạy bằng tài khoản tms, sau <code>cd /opt/tms/src</code>.</p>
+    <table>
+      <tr><td>Script báo <code>Bản mới ... không chạy được; đã quay về ...</code></td><td>Bản mới bị lỗi, script đã tự chạy lại bản cũ. Web vẫn dùng được. Gửi file <code>/opt/tms/run/logs/tms-error.log</code> cho người viết code.</td></tr>
+      <tr><td>Muốn quay lại bản trước</td><td><div class="cmd"><pre>node deploy/deploy.cjs --root /opt/tms/run --rollback</pre><button type="button">Chép</button></div>Đọc <a href="#phien-ban">mục 4</a> trước nếu bản mới có thay đổi database.</td></tr>
+      <tr><td>Xem đang chạy bản nào, web có chạy không</td><td><div class="cmd"><pre>node deploy/deploy.cjs --root /opt/tms/run --status</pre><button type="button">Chép</button></div></td></tr>
+      <tr><td>Xem log</td><td><div class="cmd"><pre>tail -n 100 /opt/tms/run/logs/tms-error.log
+pm2 logs tms --lines 50</pre><button type="button">Chép</button></div>Thoát <code>pm2 logs</code> bằng Ctrl+C (web không bị ảnh hưởng).</td></tr>
+      <tr><td>Script báo <code>Chưa có database TMS_VSN và tài khoản trong .env không có quyền tạo</code></td><td>Chưa làm bước 3 của <a href="#lan-dau">mục 1</a>, hoặc <code>DB_NAME</code>, <code>DB_USER</code> trong file cấu hình sai. Web vẫn chạy bản cũ, chưa có gì bị đổi.</td></tr>
+      <tr><td>Log có <code>Login failed for user 'tms_app'</code></td><td>Sai mật khẩu trong <code>shared/.env</code>, hoặc SQL Server chưa bật đăng nhập bằng tài khoản SQL. Sửa file cấu hình rồi chạy lại lệnh vừa chạy.</td></tr>
+      <tr><td>Log có lỗi kết nối, <code>ETIMEOUT</code>, <code>ECONNREFUSED</code> tới SQL Server</td><td>Sai <code>DB_HOST</code>, <code>DB_PORT</code>, <code>DB_INSTANCE</code>, hoặc tường lửa máy SQL Server chặn 10.0.0.136. Kiểm bằng lệnh <code>timeout 3 bash -c ...</code> ở bước 3 của <a href="#lan-dau">mục 1</a>.</td></tr>
+      <tr><td>Log có lỗi chứng chỉ (certificate) khi kết nối SQL Server</td><td>Trong <code>shared/.env</code> để trống <code>DB_ENCRYPT=</code> hoặc đặt <code>DB_TRUST_CERT=true</code>, rồi chạy <code>--sync-env</code>.</td></tr>
+      <tr><td>Script báo <code>Chưa có tài khoản quản trị: đặt ADMIN_PASSWORD ...</code></td><td>Thêm dòng <code>ADMIN_PASSWORD=&lt;mật khẩu, ít nhất 8 ký tự&gt;</code> vào <code>shared/.env</code>, rồi chạy lại lệnh triển khai.</td></tr>
+      <tr><td>Trên máy chủ <code>curl</code> báo ok nhưng máy khác không mở được web</td><td>Tường lửa chưa mở cổng 8088 (<a href="#lan-dau">mục 1</a>, bước 6), hoặc <code>HOST=127.0.0.1</code> trong file cấu hình (chạy thẳng thì để trống).</td></tr>
+      <tr><td>Tải lại trang thì mất đăng nhập</td><td>Web chạy <code>http://</code> mà <code>COOKIE_SECURE</code> đang bật. Sửa thành <code>COOKIE_SECURE=false</code> trong <code>shared/.env</code> rồi chạy <code>--sync-env</code>.</td></tr>
+      <tr><td>Khởi động lại máy xong web không chạy</td><td>Chưa làm bước 7 của <a href="#lan-dau">mục 1</a>. Tạm thời chạy <code>pm2 resurrect</code> bằng tài khoản tms, rồi làm bước 7. SQL Server cùng máy lên chậm hơn web thì pm2 tự chạy lại, chờ một phút rồi kiểm <code>pm2 ls</code>.</td></tr>
+      <tr><td>Script báo <code>Cấu hình .env không hợp lệ với bản này: ...</code></td><td>Sửa <code>shared/.env</code> theo dòng lỗi rồi chạy lại lệnh vừa chạy. Bản đang chạy không bị ảnh hưởng.</td></tr>
+      <tr><td>Script báo <code>Cảnh báo: bản này thêm biến môi trường ...</code></td><td>Bản mới thêm dòng cấu hình. Dòng mà <code>backend/.env.example</code> ghi rõ ý nghĩa khi để trống thì không cần thêm (giữ mặc định); dòng khác hỏi người viết code giá trị, thêm vào <code>shared/.env</code> rồi chạy <code>--sync-env</code>. Không thêm dòng trùng tên với dòng đã có: dòng sau đè dòng trước.</td></tr>
+      <tr><td>Script báo <code>Cảnh báo: Nhóm hoặc người khác đọc được ...</code></td><td>Thư mục chứa mật khẩu database đang mở cho tài khoản khác trên máy đọc. Chạy:<div class="cmd"><pre>chmod 700 /opt/tms/run &amp;&amp; chmod 600 /opt/tms/run/shared/.env</pre><button type="button">Chép</button></div></td></tr>
+      <tr><td><code>npm ci</code> lỗi mạng (<code>ETIMEDOUT</code>, <code>ENOTFOUND registry.npmjs.org</code>)</td><td>Máy chủ không ra được Internet để cài gói. Nhờ quản trị mạng mở, hoặc khai báo proxy: <code>npm config set proxy http://&lt;proxy&gt;:&lt;cổng&gt;</code> và <code>npm config set https-proxy http://&lt;proxy&gt;:&lt;cổng&gt;</code>. Web vẫn chạy bản cũ.</td></tr>
+      <tr><td>Script báo <code>Lệnh lỗi ... git merge --ff-only @{upstream}</code></td><td>Thư mục /opt/tms/src có file bị sửa, hoặc lệch với bản trên git. Chạy lệnh dưới, gửi kết quả cho người viết code; không tự xóa, sửa file. Bản đang chạy không bị ảnh hưởng.<div class="cmd"><pre>git -C /opt/tms/src status</pre><button type="button">Chép</button></div></td></tr>
+      <tr><td><code>git fetch</code> báo <code>Permission denied (publickey)</code> hoặc hỏi mật khẩu</td><td>Máy chủ chưa có quyền đọc repo, hoặc deploy key bị gỡ: xem phần <i>deploy key</i> ở bước 4 của <a href="#lan-dau">mục 1</a>.</td></tr>
+      <tr><td>Script báo <code>Đang có lần triển khai khác (/opt/tms/run/deploy.lock ...)</code></td><td>Mỗi lúc chỉ chạy được một lần. Kiểm không còn cửa sổ nào đang chạy script (lần trước bị tắt ngang cũng để lại file này), rồi xóa file <code>/opt/tms/run/deploy.lock</code> và chạy lại.</td></tr>
+      <tr><td>Lần đầu, script báo <code>/opt/tms/run đã có nội dung (...) mà không phải thư mục triển khai</code></td><td>Thư mục chạy phải trống hoặc chỉ có <code>shared/</code>. Chuyển các file lạ ra chỗ khác rồi chạy lại.</td></tr>
+      <tr><td>Script báo <code>Có tiến trình đang trả lời ở http://127.0.0.1:8088/... mà pm2 chưa có app "tms"</code></td><td>Chương trình khác đang dùng cổng 8088. Xem là chương trình nào bằng <code>sudo ss -ltnp | grep ':8088 '</code> (tài khoản quản trị), hỏi người viết code trước khi dừng nó.</td></tr>
+      <tr><td>Thông báo khác</td><td>Đọc dòng <code>Lỗi:</code> script in ra, thường có ghi cách xử lý. Chi tiết: <code>docs/TRIEN-KHAI.md</code>.</td></tr>
+    </table>
+    <p class="muted">Chạy các lệnh bằng tài khoản tms (trừ chỗ ghi Quản trị). Không sửa file trong <code>/opt/tms/run/current</code> hay <code>releases/</code>, không xóa file <code>.tms-deploy</code>, không sửa file trong <code>/opt/tms/src</code>.</p>
+  </section>
+</main>
+<script>
+  // Nút "Chép": file mở trực tiếp (file://) có thể không dùng được clipboard API, nên có cách dự phòng
+  document.querySelectorAll('.cmd button').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const text = btn.previousElementSibling.textContent;
+      let ok = false;
+      try {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      } catch {
+        const area = document.createElement('textarea');
+        area.value = text;
+        document.body.appendChild(area);
+        area.select();
+        try { ok = document.execCommand('copy'); } catch { ok = false; }
+        area.remove();
+      }
+      btn.textContent = ok ? 'Đã chép' : 'Bôi đen để chép';
+      setTimeout(() => { btn.textContent = 'Chép'; }, 1500);
+    });
+  });
+</script>
+</body>
+</html>

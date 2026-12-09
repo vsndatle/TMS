@@ -2,6 +2,8 @@
 
 TMS triển khai giống MES: **một lệnh** `node deploy/deploy.cjs --root <thư mục triển khai>` tự lấy code mới (git), cài thư viện, build, kiểm database, chạy migration rồi chuyển bản bằng pm2 mà không hạ web. Các lệnh phụ: `--status`, `--rollback`, `--sync-env`.
 
+Bản từng bước cho người vận hành, có nút chép lệnh (lần đầu, có code mới, quay về bản cũ, sự cố): mở file [deploy/huong-dan.html](../deploy/huong-dan.html) bằng trình duyệt.
+
 Máy chủ đã chốt (09/12/2026): **Linux, địa chỉ `10.0.0.136`, cổng `8088`**. Tài liệu viết cho máy Ubuntu đã có SQL Server 2022, Node.js 22, pm2 (giống máy chạy MES). Máy còn thiếu thì làm thêm bước 0.
 
 ## Cần biết trước
@@ -63,7 +65,7 @@ Nên tạo database cùng collation với các database MES (xem `SELECT name, c
 sudo adduser --disabled-password --gecos "" tms
 sudo mkdir -p /opt/tms && sudo chown tms:tms /opt/tms
 sudo -iu tms
-git clone <URL repo TMS trên Gitea> /opt/tms/src      # nhánh main
+git clone <địa chỉ repo TMS> /opt/tms/src           # nhánh main
 ```
 
 Các bước sau chạy bằng tài khoản `tms`.
@@ -163,7 +165,7 @@ node deploy/deploy.cjs --root /opt/tms/run --sync-env   # đã sửa shared/.env
 
 Có thể gọi qua npm: `npm run deploy -- --root /opt/tms/run`. Xem mọi tùy chọn: `node deploy/deploy.cjs --help`.
 
-- Bản mới có migration: sao lưu database trước (script hỏi lại). Migration chỉ thêm, không sửa file `.sql` đã chạy; muốn đổi cấu trúc thì thêm file `0002_...sql`.
+- Bản mới có migration: sao lưu database trước (script hỏi lại). Migration chỉ thêm, không sửa file `.sql` đã chạy; muốn đổi cấu trúc thì thêm file số kế tiếp (ví dụ `0003_...sql`).
 - `--rollback` không đảo ngược migration: migration phải tương thích ngược với bản trước (thêm cột cho phép NULL, không xóa cột đang dùng).
 
 ## Máy chủ Windows

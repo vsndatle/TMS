@@ -10,7 +10,7 @@ Cùng bộ với MES để dùng chung cách vận hành:
 
 - **Backend:** Node.js 22, NestJS 11, Kysely + `tedious` (SQL Server 2019/2022), JWT (access token 15 phút trong bộ nhớ + refresh token cookie httpOnly xoay vòng), argon2id, exceljs.
 - **Frontend:** React 19, Vite, Mantine 9, TanStack Query, zustand.
-- **Triển khai:** pm2 cluster, thư mục `releases/` + liên kết `current`, một lệnh `node deploy/deploy.cjs` (xem [docs/TRIEN-KHAI.md](docs/TRIEN-KHAI.md)).
+- **Triển khai:** pm2 cluster, thư mục `releases/` + liên kết `current`, một lệnh `node deploy/deploy.cjs` (xem [docs/TRIEN-KHAI.md](docs/TRIEN-KHAI.md); hướng dẫn từng bước có nút chép lệnh: [deploy/huong-dan.html](deploy/huong-dan.html)).
 
 ```
 backend/
