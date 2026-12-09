@@ -65,7 +65,9 @@ Nên tạo database cùng collation với các database MES (xem `SELECT name, c
 sudo adduser --disabled-password --gecos "" tms
 sudo mkdir -p /opt/tms && sudo chown tms:tms /opt/tms
 sudo -iu tms
-git clone <địa chỉ repo TMS> /opt/tms/src           # nhánh main
+ssh-keygen -t ed25519 -N "" -C "tms@10.0.0.136" -f ~/.ssh/id_ed25519   # thêm ~/.ssh/id_ed25519.pub ở github.com/vsndatle/TMS/settings/keys (chỉ đọc)
+ssh -T git@github.com                                                  # lần đầu gõ yes; thấy "successfully authenticated"
+git clone git@github.com:vsndatle/TMS.git /opt/tms/src                     # repo riêng tư: địa chỉ SSH, nhánh main
 ```
 
 Các bước sau chạy bằng tài khoản `tms`.

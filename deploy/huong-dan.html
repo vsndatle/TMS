@@ -91,8 +91,8 @@
     <ol class="steps">
       <li>
         <b>Đưa code lên repo <span class="who">Máy dev</span></b>
-        Tạo repo <b>trống</b> cho TMS trên máy chủ git của công ty (không tick tạo README, .gitignore). Trên máy dev mở PowerShell trong thư mục mã nguồn TMS:
-        <div class="cmd"><pre>git remote add origin &lt;địa chỉ repo TMS&gt;
+        Repo TMS: <b>https://github.com/vsndatle/TMS</b> (riêng tư). Trên máy dev mở PowerShell trong thư mục mã nguồn TMS (đã làm thì bỏ qua):
+        <div class="cmd"><pre>git remote add origin https://github.com/vsndatle/TMS.git
 git push -u origin main</pre><button type="button">Chép</button></div>
         Máy chủ chỉ lấy code <b>đã commit và push</b> lên nhánh <code>main</code>. Code đang sửa trên máy dev mà chưa push thì không lên máy chủ.
       </li>
@@ -148,20 +148,27 @@ GO</pre><button type="button">Chép</button></div>
 sudo mkdir -p /opt/tms
 sudo chown tms:tms /opt/tms
 sudo -iu tms</pre><button type="button">Chép</button></div>
-        Dòng cuối chuyển sang tài khoản tms. Từ đây chạy bằng tài khoản tms:
-        <div class="cmd"><pre>git clone &lt;địa chỉ repo TMS&gt; /opt/tms/src
+        Dòng cuối chuyển sang tài khoản tms. Từ đây chạy bằng tài khoản tms.
+        <div class="note">Repo trên GitHub để riêng tư: máy chủ đọc repo bằng <b>deploy key</b> (khóa SSH chỉ đọc, gắn với riêng repo TMS). Không clone bằng địa chỉ <code>https://</code>: GitHub không nhận mật khẩu tài khoản, và lần triển khai nào script cũng dừng lại hỏi <code>Username for 'https://github.com'</code>. Không dùng tài khoản GitHub cá nhân trên máy chủ.</div>
+        Tạo khóa:
+        <div class="cmd"><pre>ssh-keygen -t ed25519 -N "" -C "tms@10.0.0.136" -f ~/.ssh/id_ed25519
+cat ~/.ssh/id_ed25519.pub</pre><button type="button">Chép</button></div>
+        Chép dòng <code>ssh-ed25519 ...</code> vừa in vào GitHub: mở <b>https://github.com/vsndatle/TMS/settings/keys</b> (chủ repo đăng nhập) › <i>Add deploy key</i>, đặt tên <code>tms 10.0.0.136</code>, <b>không</b> tick <i>Allow write access</i>. Kiểm máy chủ vào được GitHub:
+        <div class="cmd"><pre>ssh -T git@github.com</pre><button type="button">Chép</button></div>
+        Lần đầu hỏi <code>Are you sure you want to continue connecting</code>: dòng trên đó phải là <code>ED25519 key fingerprint is SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU</code> (khóa của GitHub), đúng thì gõ <code>yes</code>. Thấy <code>You've successfully authenticated</code> là được. Lấy mã nguồn bằng địa chỉ SSH của repo:
+        <div class="cmd"><pre>git clone git@github.com:vsndatle/TMS.git /opt/tms/src
 git -C /opt/tms/src log --oneline -1</pre><button type="button">Chép</button></div>
         Dòng cuối phải in commit mới nhất vừa push ở bước 1.
         <details>
-          <summary>Repo riêng tư: cho máy chủ đọc repo bằng deploy key</summary>
-          <p>Chạy bằng tài khoản tms, trước lệnh <code>git clone</code>:</p>
-          <div class="cmd"><pre>ssh-keygen -t ed25519 -N "" -C "tms@10.0.0.136" -f ~/.ssh/id_ed25519
-cat ~/.ssh/id_ed25519.pub</pre><button type="button">Chép</button></div>
-          <ul>
-            <li>Chép dòng <code>ssh-ed25519 ...</code> vừa in vào repo: <i>Settings › Deploy keys</i> › thêm khóa, <b>không</b> cho quyền ghi.</li>
-            <li>Clone bằng địa chỉ SSH của repo (dạng <code>git@&lt;máy git&gt;:&lt;nhóm&gt;/&lt;repo&gt;.git</code>). Lần đầu git hỏi <code>Are you sure you want to continue connecting</code> thì gõ <code>yes</code>.</li>
-            <li>Không lưu mật khẩu tài khoản git cá nhân trên máy chủ.</li>
-          </ul>
+          <summary><code>ssh -T git@github.com</code> đứng lâu rồi báo <code>Connection timed out</code></summary>
+          <p>Mạng chặn cổng 22. GitHub nhận SSH qua cổng 443: thêm cấu hình dưới rồi chạy lại <code>ssh -T git@github.com</code>.</p>
+          <div class="cmd"><pre>cat &gt;&gt; ~/.ssh/config &lt;&lt;'EOF'
+Host github.com
+  Hostname ssh.github.com
+  Port 443
+  User git
+EOF
+chmod 600 ~/.ssh/config</pre><button type="button">Chép</button></div>
         </details>
       </li>
       <li>
@@ -413,7 +420,9 @@ pm2 logs tms --lines 50</pre><button type="button">Chép</button></div>Thoát <c
       <tr><td>Script báo <code>Cảnh báo: Nhóm hoặc người khác đọc được ...</code></td><td>Thư mục chứa mật khẩu database đang mở cho tài khoản khác trên máy đọc. Chạy:<div class="cmd"><pre>chmod 700 /opt/tms/run &amp;&amp; chmod 600 /opt/tms/run/shared/.env</pre><button type="button">Chép</button></div></td></tr>
       <tr><td><code>npm ci</code> lỗi mạng (<code>ETIMEDOUT</code>, <code>ENOTFOUND registry.npmjs.org</code>)</td><td>Máy chủ không ra được Internet để cài gói. Nhờ quản trị mạng mở, hoặc khai báo proxy: <code>npm config set proxy http://&lt;proxy&gt;:&lt;cổng&gt;</code> và <code>npm config set https-proxy http://&lt;proxy&gt;:&lt;cổng&gt;</code>. Web vẫn chạy bản cũ.</td></tr>
       <tr><td>Script báo <code>Lệnh lỗi ... git merge --ff-only @{upstream}</code></td><td>Thư mục /opt/tms/src có file bị sửa, hoặc lệch với bản trên git. Chạy lệnh dưới, gửi kết quả cho người viết code; không tự xóa, sửa file. Bản đang chạy không bị ảnh hưởng.<div class="cmd"><pre>git -C /opt/tms/src status</pre><button type="button">Chép</button></div></td></tr>
-      <tr><td><code>git fetch</code> báo <code>Permission denied (publickey)</code> hoặc hỏi mật khẩu</td><td>Máy chủ chưa có quyền đọc repo, hoặc deploy key bị gỡ: xem phần <i>deploy key</i> ở bước 4 của <a href="#lan-dau">mục 1</a>.</td></tr>
+      <tr><td>Script dừng ở <code>Username for 'https://github.com'</code></td><td>Mã nguồn đang được clone bằng địa chỉ <code>https://</code>. Bấm Ctrl+C (chưa có gì bị đổi), tạo deploy key như bước 4 của <a href="#lan-dau">mục 1</a> (đến lệnh <code>ssh -T</code>), đổi địa chỉ repo sang SSH rồi chạy lại lệnh triển khai:<div class="cmd"><pre>git -C /opt/tms/src remote set-url origin git@github.com:vsndatle/TMS.git
+git -C /opt/tms/src fetch</pre><button type="button">Chép</button></div><code>fetch</code> không hỏi gì là được.</td></tr>
+      <tr><td><code>git fetch</code> báo <code>Permission denied (publickey)</code></td><td>Khóa của máy chủ chưa được thêm vào <i>Deploy keys</i> của repo, hoặc đã bị gỡ: làm lại bước 4 của <a href="#lan-dau">mục 1</a>.</td></tr>
       <tr><td>Script báo <code>Đang có lần triển khai khác (/opt/tms/run/deploy.lock ...)</code></td><td>Mỗi lúc chỉ chạy được một lần. Kiểm không còn cửa sổ nào đang chạy script (lần trước bị tắt ngang cũng để lại file này), rồi xóa file <code>/opt/tms/run/deploy.lock</code> và chạy lại.</td></tr>
       <tr><td>Lần đầu, script báo <code>/opt/tms/run đã có nội dung (...) mà không phải thư mục triển khai</code></td><td>Thư mục chạy phải trống hoặc chỉ có <code>shared/</code>. Chuyển các file lạ ra chỗ khác rồi chạy lại.</td></tr>
       <tr><td>Script báo <code>Có tiến trình đang trả lời ở http://127.0.0.1:8088/... mà pm2 chưa có app "tms"</code></td><td>Chương trình khác đang dùng cổng 8088. Xem là chương trình nào bằng <code>sudo ss -ltnp | grep ':8088 '</code> (tài khoản quản trị), hỏi người viết code trước khi dừng nó.</td></tr>

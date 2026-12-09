@@ -1,6 +1,7 @@
 -- TMS HQ5_VSN: lược đồ ban đầu theo tài liệu Blueprint phân hệ TMS (version 010/2026) và demo v15.
 -- Quy ước: tiền VND DECIMAL(18,2); ngày nghiệp vụ DATE; thời điểm hệ thống DATETIME2(3) giờ UTC.
 -- Mỗi file migration chạy một lần, trong một giao dịch (scripts/migrate.ts). Không sửa file đã chạy: thêm file mới.
+-- LINENO là từ khóa dành riêng của T-SQL: tên cột LineNo phải viết [LineNo] trong SQL viết tay (Kysely tự bọc).
 
 -- ========== Người dùng, phiên đăng nhập ==========
 CREATE TABLE dbo.SysUser (
@@ -135,7 +136,7 @@ CREATE INDEX IX_RateCard_Carrier ON dbo.RateCard (CarrierId, ValidFrom, ValidTo)
 CREATE TABLE dbo.RateCardRoute (
   Id              INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_RateCardRoute PRIMARY KEY,
   RateCardId      INT NOT NULL CONSTRAINT FK_RateCardRoute_Card REFERENCES dbo.RateCard (Id) ON DELETE CASCADE,
-  LineNo          INT NOT NULL,
+  [LineNo]        INT NOT NULL,
   FromLocationId  INT NOT NULL CONSTRAINT FK_RateCardRoute_From REFERENCES dbo.Location (Id),
   ToLocationId    INT NOT NULL CONSTRAINT FK_RateCardRoute_To REFERENCES dbo.Location (Id),
   Km              DECIMAL(10,2) NOT NULL,
@@ -151,7 +152,7 @@ CREATE INDEX IX_RateCardRoute_Card ON dbo.RateCardRoute (RateCardId);
 CREATE TABLE dbo.RateCardCost (
   Id              INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_RateCardCost PRIMARY KEY,
   RateCardId      INT NOT NULL CONSTRAINT FK_RateCardCost_Card REFERENCES dbo.RateCard (Id) ON DELETE CASCADE,
-  LineNo          INT NOT NULL,
+  [LineNo]        INT NOT NULL,
   FromLocationId  INT NOT NULL CONSTRAINT FK_RateCardCost_From REFERENCES dbo.Location (Id),
   ToLocationId    INT NOT NULL CONSTRAINT FK_RateCardCost_To REFERENCES dbo.Location (Id),
   StopLocationId  INT NULL CONSTRAINT FK_RateCardCost_Stop REFERENCES dbo.Location (Id),
@@ -187,7 +188,7 @@ CREATE INDEX IX_BookingRequest_Date ON dbo.BookingRequest (RequestDate DESC, Id 
 CREATE TABLE dbo.BookingRequestLine (
   Id                INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_BookingRequestLine PRIMARY KEY,
   BookingRequestId  INT NOT NULL CONSTRAINT FK_BookingRequestLine_Request REFERENCES dbo.BookingRequest (Id) ON DELETE CASCADE,
-  LineNo            INT NOT NULL,
+  [LineNo]          INT NOT NULL,
   FromLocationId    INT NOT NULL CONSTRAINT FK_BookingRequestLine_From REFERENCES dbo.Location (Id),
   ToLocationId      INT NOT NULL CONSTRAINT FK_BookingRequestLine_To REFERENCES dbo.Location (Id),
   Packages          INT NOT NULL,
@@ -248,7 +249,7 @@ CREATE TABLE dbo.TripBooking (
   Id                INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_TripBooking PRIMARY KEY,
   TripId            INT NOT NULL CONSTRAINT FK_TripBooking_Trip REFERENCES dbo.Trip (Id) ON DELETE CASCADE,
   BookingLineId     INT NOT NULL CONSTRAINT FK_TripBooking_Line REFERENCES dbo.BookingRequestLine (Id),
-  LineNo            INT NOT NULL,
+  [LineNo]          INT NOT NULL,
   PickupDate        DATE NOT NULL,
   DropDate          DATE NOT NULL,
   DailyFuelPrice    DECIMAL(18,2) NULL,
@@ -271,7 +272,7 @@ CREATE INDEX IX_TripBooking_Trip ON dbo.TripBooking (TripId);
 CREATE TABLE dbo.TripCost (
   Id              INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_TripCost PRIMARY KEY,
   TripId          INT NOT NULL CONSTRAINT FK_TripCost_Trip REFERENCES dbo.Trip (Id) ON DELETE CASCADE,
-  LineNo          INT NOT NULL,
+  [LineNo]        INT NOT NULL,
   FromLocationId  INT NOT NULL CONSTRAINT FK_TripCost_From REFERENCES dbo.Location (Id),
   ToLocationId    INT NOT NULL CONSTRAINT FK_TripCost_To REFERENCES dbo.Location (Id),
   StopLocationId  INT NULL CONSTRAINT FK_TripCost_Stop REFERENCES dbo.Location (Id),

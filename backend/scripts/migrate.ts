@@ -5,6 +5,7 @@ import { readdirSync, readFileSync } from 'fs';
 import { resolve } from 'path';
 import { sql, type Kysely } from 'kysely';
 import { hashPassword } from '../src/auth/auth.service';
+import { describeError } from '../src/common/sql-error';
 import { env } from '../src/config/env';
 import { createDb } from '../src/database/db';
 import type { Database } from '../src/database/schema';
@@ -53,7 +54,7 @@ async function ensureDatabase() {
     await withMaster((m) => sql.raw(`CREATE DATABASE [${name}]`).execute(m));
     console.log(`Đã tạo database ${name}.`);
   } catch (e) {
-    throw new Error(`Chưa có database ${name} và không tạo được (${(e as Error).message}). Nhờ quản trị CSDL tạo database ${name}, cấp db_owner cho tài khoản ứng dụng, rồi chạy lại.`, { cause: e });
+    throw new Error(`Chưa có database ${name} và không tạo được. Nhờ quản trị CSDL tạo database ${name}, cấp db_owner cho tài khoản ứng dụng, rồi chạy lại.`, { cause: e });
   }
 }
 
@@ -73,7 +74,15 @@ async function migrate(db: Kysely<any>) {
     if (applied.has(file)) continue;
     const batches = splitBatches(readFileSync(resolve(FOLDER, file), 'utf8'));
     await db.transaction().execute(async (trx) => {
-      for (const b of batches) await sql.raw(b).execute(trx);
+      for (const [i, b] of batches.entries()) {
+        try {
+          await sql.raw(b).execute(trx);
+        } catch (e) {
+          // Số dòng SQL Server báo là dòng trong batch: in dòng đầu của batch để tìm trong file
+          const first = b.split(/\r?\n/).find((l) => l.trim() && !l.trim().startsWith('--')) ?? '';
+          throw new Error(`${file}, batch ${i + 1}/${batches.length} (bắt đầu bằng: ${first.trim().slice(0, 100)}). Cả file đã được hoàn tác.`, { cause: e });
+        }
+      }
       await sql`INSERT INTO dbo.__MigrationHistory (FileName) VALUES (${file})`.execute(trx);
     });
     console.log(`  + ${file}`);
@@ -114,6 +123,6 @@ async function main() {
 }
 
 main().catch((e) => {
-  console.error(`Lỗi migrate: ${(e as Error).message}`);
+  console.error(`Lỗi migrate: ${describeError(e)}`);
   process.exit(1);
 });

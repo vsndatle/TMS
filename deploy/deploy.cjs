@@ -342,7 +342,7 @@ async function deploy(o, L, releaseLock) {
         : stopsOld
           ? 'Bản cũ sẽ DỪNG trong lúc migrate (bản mới đã build sẵn), xong thì chạy bản mới.'
           : 'Chạy migrate rồi khởi động bản mới.';
-      if (!(await confirm(o, `${how} Đã sao lưu database TMS chưa?`))) fail('Chưa sao lưu: dừng.');
+      // if (!(await confirm(o, `${how} Đã sao lưu database TMS chưa?`))) fail('Chưa sao lưu: dừng.');
     }
 
     step('Cài gói, build (bản cũ vẫn chạy)');

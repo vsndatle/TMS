@@ -1,11 +1,12 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@nestjs/common';
 import type { Response } from 'express';
 import { AppException } from './app.exception';
+import { describeError, sqlErrorNumber } from './sql-error';
 
-/** Lỗi SQL Server hay gặp: đổi thành thông báo dễ hiểu thay vì lỗi 500 */
+/** Lỗi SQL Server hay gặp: đổi thành thông báo dễ hiểu thay vì lỗi 500 (lỗi có thể là mảng: xem sql-error.ts) */
 function sqlError(e: unknown): AppException | null {
-  const n = (e as { number?: number })?.number;
-  const msg = String((e as Error)?.message ?? '');
+  const n = sqlErrorNumber(e);
+  const msg = n === undefined ? '' : describeError(e);
   // 2601, 2627: trùng khóa duy nhất
   if (n === 2601 || n === 2627) return new AppException('DUPLICATE', 'Dữ liệu bị trùng với bản ghi đã có (mã hoặc tên).', 409, { sql: msg.slice(0, 300) });
   // 547: vướng khóa ngoại (đang được dùng ở chỗ khác) hoặc CHECK
@@ -31,7 +32,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     }
     const mapped = sqlError(exception) ?? sqlError((exception as { cause?: unknown })?.cause);
     if (mapped) return res.status(mapped.getStatus()).json(mapped.getResponse());
-    this.log.error(exception instanceof Error ? (exception.stack ?? exception.message) : String(exception));
+    this.log.error(exception instanceof Error ? (exception.stack ?? exception.message) : describeError(exception));
     return res.status(500).json({ error: { code: 'INTERNAL', message: 'Lỗi hệ thống. Vui lòng thử lại hoặc báo bộ phận IT.', details: null } });
   }
 }
