@@ -1300,6 +1300,14 @@ export function keepAnchor<T>(last: { key: string | number; col: number } | null
   return row === undefined ? null : { key: key(row), col: last.col };
 }
 
+/** Hai dòng cùng giá trị ở mọi trường (so từng trường, không so sâu): ô nhập dựng lại dòng mới với đúng giá trị cũ */
+function sameRow<T>(a: T, b: T): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  const ka = Object.keys(a) as (keyof T)[];
+  return ka.length === Object.keys(b).length && ka.every((k) => Object.is(a[k], b[k]));
+}
+
 /** Các dòng bị bỏ đi trong lần đổi dữ liệu mà không được phép xóa (đang may, ngoài phạm vi sửa…) */
 export function blockedDeletes<T>(before: T[], after: T[], key: (row: T) => string | number, canDelete: (row: T) => boolean): T[] {
   const kept = new Set(after.map(key));
@@ -1877,6 +1885,9 @@ export function SheetGrid<T>({
   const handleChange = useCallback((next: T[]) => {
     setTyping(false);
     const { value: all, shown: before, filtered: on, onChange: emit, rowKey: key, canDeleteRow: canDelete, deleteReason: reason } = latest.current;
+    // Ô nhập trả lại đúng giá trị cũ (rời ô không sửa gì; React StrictMode chạy hiệu ứng của ô hai lần lúc dựng lưới): không báo đổi, phiếu
+    // vừa mở không bị coi là "có thay đổi chưa lưu"
+    if (next.length === before.length && next.every((r, i) => sameRow(r, before[i]))) return;
     const blocked = canDelete ? blockedDeletes(before, next, key, canDelete) : [];
     if (blocked.length) {
       toastWarn(reason ? reason(blocked[0]) : `${blocked.length} dòng không xóa được.`, 'Chưa xóa được');

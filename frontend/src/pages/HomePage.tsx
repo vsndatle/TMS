@@ -1,12 +1,13 @@
-import { Button, Group, Paper, SimpleGrid, Text, ThemeIcon } from '@mantine/core';
-import { IconClipboardList, IconCoin, IconPlus, IconTruckDelivery, IconTruckLoading } from '@tabler/icons-react';
+import { Button, SimpleGrid, Text } from '@mantine/core';
+import { IconClipboardList, IconFileAnalytics, IconPlus, IconTruckDelivery } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { PageHeader, Panel } from '../components/ui';
+import { ToolButton, ToolSep, Toolbar } from '../components/Toolbar';
+import { WorkPage } from '../components/WorkPage';
+import { Panel } from '../components/ui';
 import { api } from '../lib/api';
 import { BOOKING_STATUS } from '../lib/constants';
-import { fmtMoney } from '../lib/format';
+import { fmtMoney, fmtNum } from '../lib/format';
 import { isDispatcher, useSession } from '../lib/session';
 
 interface Dashboard {
@@ -17,30 +18,20 @@ interface Dashboard {
   myBookings: Record<string, number>;
 }
 
-function Stat({ icon, label, value, color, to }: { icon: ReactNode; label: string; value: string; color: string; to?: string }) {
+/** Thẻ số liệu: nhãn và con số, không thêm biểu tượng trang trí; có `to` thì cả thẻ là liên kết mở danh sách tương ứng */
+function Stat({ label, value, to }: { label: string; value: string; to?: string }) {
   const body = (
-    <Paper withBorder radius="md" p="md" style={{ height: '100%' }}>
-      <Group wrap="nowrap">
-        <ThemeIcon size={44} radius="md" variant="light" color={color}>
-          {icon}
-        </ThemeIcon>
-        <div>
-          <Text size="sm" c="dimmed">
-            {label}
-          </Text>
-          <Text fw={700} fz={24}>
-            {value}
-          </Text>
-        </div>
-      </Group>
-    </Paper>
+    <>
+      <span className="stat-label">{label}</span>
+      <span className="stat-value">{value}</span>
+    </>
   );
   return to ? (
-    <Link to={to} style={{ textDecoration: 'none', color: 'inherit' }}>
+    <Link to={to} className="stat-card focus-ring">
       {body}
     </Link>
   ) : (
-    body
+    <div className="stat-card">{body}</div>
   );
 }
 
@@ -49,46 +40,57 @@ export function HomePage() {
   const dispatcher = isDispatcher(user);
   const q = useQuery({ queryKey: ['dashboard'], queryFn: () => api<Dashboard>('/reports/dashboard') });
   const d = q.data;
-  const month = new Date().toLocaleDateString('vi-VN', { month: '2-digit', year: 'numeric' });
+  // Ghép tay: toLocaleDateString('vi-VN') cho "tháng 12, 2026" nên nhãn thành "tháng tháng 12, 2026"
+  const now = new Date();
+  const month = `${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
 
   return (
-    <>
-      <PageHeader
-        title={`Xin chào, ${user?.fullName ?? ''}`}
-        crumb="Trang chủ"
-        actions={
-          <>
-            <Button component={Link} to="/bookings/new" leftSection={<IconPlus size={16} />}>
-              Tạo yêu cầu book xe
-            </Button>
-            {dispatcher && (
-              <Button component={Link} to="/trips/new" variant="light" leftSection={<IconPlus size={16} />}>
-                Tạo chuyến vận chuyển
-              </Button>
-            )}
-          </>
-        }
-      />
+    <WorkPage
+      scroll
+      title="Trang chủ"
+      subtitle={`Số liệu vận chuyển tháng ${month}, yêu cầu book xe của ${user?.fullName ?? 'bạn'} theo trạng thái và quy trình làm việc.`}
+      toolbar={
+        <Toolbar label="Thao tác nhanh">
+          <ToolButton icon={IconPlus} tone="blue" to="/bookings/new">
+            Tạo yêu cầu book xe
+          </ToolButton>
+          {dispatcher && (
+            <ToolButton icon={IconTruckDelivery} tone="blue" to="/trips/new">
+              Tạo chuyến vận chuyển
+            </ToolButton>
+          )}
+          <ToolSep />
+          <ToolButton icon={IconClipboardList} to="/bookings?mine=1">
+            Yêu cầu của tôi
+          </ToolButton>
+          <ToolButton icon={IconFileAnalytics} to="/reports/booking-detail">
+            Báo cáo chi tiết
+          </ToolButton>
+        </Toolbar>
+      }
+    >
       {dispatcher && (
-        <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} mb="md">
-          <Stat icon={<IconClipboardList />} color="yellow" label="Dòng yêu cầu chờ xếp chuyến" value={d ? String(d.waitingLines) : '…'} to="/trips/new" />
-          <Stat icon={<IconTruckLoading />} color="blue" label="Chuyến đang xử lý" value={d ? String(d.runningTrips) : '…'} to="/trips" />
-          <Stat icon={<IconTruckDelivery />} color="teal" label={`Số chuyến tháng ${month}`} value={d ? String(d.monthTrips) : '…'} />
-          <Stat icon={<IconCoin />} color="grape" label={`Chi phí vận chuyển tháng ${month}`} value={d ? fmtMoney(d.monthAmount) : '…'} to="/reports/transport" />
+        <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing="md">
+          <Stat label="Dòng yêu cầu chờ xếp chuyến" value={d ? fmtNum(d.waitingLines) : '…'} to="/trips/new" />
+          <Stat label="Chuyến đang xử lý" value={d ? fmtNum(d.runningTrips) : '…'} to="/trips" />
+          <Stat label={`Số chuyến tháng ${month}`} value={d ? fmtNum(d.monthTrips) : '…'} />
+          <Stat label={`Chi phí vận chuyển tháng ${month}`} value={d ? fmtMoney(d.monthAmount) : '…'} to="/reports/transport" />
         </SimpleGrid>
       )}
       <Panel title="Yêu cầu book xe của tôi" right={<Button component={Link} to="/bookings?mine=1" variant="subtle" size="xs">Xem danh sách</Button>}>
-        <SimpleGrid cols={{ base: 2, sm: 4, lg: 7 }}>
-          {Object.entries(BOOKING_STATUS).map(([k, s]) => (
-            <Paper key={k} withBorder radius="md" p="sm">
-              <Text size="sm" c={s.color === 'gray' ? 'dimmed' : s.color}>
-                {s.label}
-              </Text>
-              <Text fw={700} fz={22}>
-                {d ? (d.myBookings[k] ?? 0) : '…'}
-              </Text>
-            </Paper>
-          ))}
+        {/* Nhãn chữ thường kèm chấm màu trạng thái (cùng màu nhãn trạng thái ở danh sách); con số luôn nằm đáy thẻ dù nhãn dài xuống dòng */}
+        <SimpleGrid cols={{ base: 2, sm: 4, lg: 7 }} spacing="sm">
+          {Object.entries(BOOKING_STATUS).map(([k, s]) => {
+            const n = d ? (d.myBookings[k] ?? 0) : null;
+            return (
+              <div key={k} className="stat-card" data-small data-zero={n === 0 || undefined}>
+                <span className="stat-label dot-label" style={{ ['--dot' as string]: `var(--mantine-color-${s.color}-6)` }}>
+                  {s.label}
+                </span>
+                <span className="stat-value">{n === null ? '…' : fmtNum(n)}</span>
+              </div>
+            );
+          })}
         </SimpleGrid>
       </Panel>
       <Panel title="Quy trình">
@@ -102,6 +104,6 @@ export function HomePage() {
           4. Theo dõi ở <b>Báo cáo chi tiết yêu cầu book xe</b> và <b>Báo cáo vận chuyển</b> (chi phí theo đơn vị hạch toán, theo tháng).
         </Text>
       </Panel>
-    </>
+    </WorkPage>
   );
 }

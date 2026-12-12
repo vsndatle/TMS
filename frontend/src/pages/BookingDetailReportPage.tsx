@@ -1,13 +1,19 @@
-import { Button, Group, Text, TextInput } from '@mantine/core';
-import { IconFileSpreadsheet, IconSearch } from '@tabler/icons-react';
+import { Button, Group, TextInput } from '@mantine/core';
+import { IconClipboardList, IconFileSpreadsheet, IconFilterOff, IconRefresh, IconSearch, IconTruckDelivery } from '@tabler/icons-react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { DataTable, DateRangeInput, IdSelect, OptionSelect, PageHeader, Panel, StatusBadge, notifyError, type Column } from '../components/ui';
+import { useNavigate } from 'react-router-dom';
+import { PICK_ROW } from '../components/ActionButton';
+import { DataGrid, type Column } from '../components/DataGrid';
+import { EmptyState } from '../components/EmptyState';
+import { PAGE_SIZES, Pager } from '../components/Pager';
+import { ToolButton, ToolSep, Toolbar } from '../components/Toolbar';
+import { WorkPage } from '../components/WorkPage';
+import { DateRangeInput, DotLabel, IdSelect, OptionSelect, StatusBadge, notifyError } from '../components/ui';
 import { api, download, qs, type Paged } from '../lib/api';
 import { useCatalog } from '../lib/catalogs';
 import { LINE_STATUS, PRIORITY, toOptions } from '../lib/constants';
-import { fmtDate, fmtMoney, fmtNum } from '../lib/format';
+import { errorText } from '../lib/format';
 import { isDispatcher, useSession } from '../lib/session';
 
 interface Row {
@@ -57,6 +63,33 @@ interface Filter {
   plateNo: string;
 }
 
+const COLUMNS: Column<Row>[] = [
+  { key: 'bookingCode', title: 'Mã yêu cầu', format: 'code' },
+  { key: 'requestDate', title: 'Ngày yêu cầu', format: 'date' },
+  { key: 'requesterName', title: 'Người yêu cầu', maxWidth: 180 },
+  { key: 'requesterPhone', title: 'SĐT người yêu cầu' },
+  { key: 'customerName', title: 'Khách hàng', maxWidth: 220 },
+  { key: 'carrierName', title: 'Nhà cung cấp', maxWidth: 220 },
+  { key: 'tripCode', title: 'Mã chuyến', format: 'code' },
+  { key: 'driverName', title: 'Tài xế', maxWidth: 160 },
+  { key: 'driverPhone', title: 'SĐT tài xế' },
+  { key: 'plateNo', title: 'Biển số xe' },
+  { key: 'fromName', title: 'Nơi đi', maxWidth: 180 },
+  { key: 'toName', title: 'Nơi đến', maxWidth: 180 },
+  { key: 'capacity', title: 'Tải trọng' },
+  { key: 'km', title: 'Số km', format: 'number' },
+  { key: 'packages', title: 'Số kiện', format: 'number' },
+  { key: 'weightKg', title: 'Trọng lượng (kg)', format: 'number' },
+  { key: 'volumeM3', title: 'Số khối (m³)', format: 'number' },
+  { key: 'readyDate', title: 'Ngày xong hàng', format: 'date' },
+  { key: 'expectedDate', title: 'Ngày mong muốn hàng về', format: 'date' },
+  { key: 'priority', title: 'Ưu tiên', render: (r) => <DotLabel map={PRIORITY} value={r.priority} /> },
+  { key: 'accountingUnit', title: 'Đơn vị hạch toán', maxWidth: 200 },
+  { key: 'amount', title: 'Thành tiền', format: 'money' },
+  { key: 'status', title: 'Trạng thái dòng', render: (r) => <StatusBadge map={LINE_STATUS} value={r.status} /> },
+  { key: 'note', title: 'Ghi chú', maxWidth: 300 },
+];
+
 const monthStart = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
@@ -64,6 +97,7 @@ const monthStart = () => {
 
 export function BookingDetailReportPage() {
   const dispatcher = isDispatcher(useSession((s) => s.user));
+  const navigate = useNavigate();
   const carriers = useCatalog('carriers');
   const initial: Filter = {
     requestFrom: monthStart(),
@@ -84,18 +118,27 @@ export function BookingDetailReportPage() {
   const [f, setF] = useState<Filter>(initial);
   const [applied, setApplied] = useState<Filter>(initial);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
+  const [selected, setSelected] = useState<number | null>(null);
   const [exporting, setExporting] = useState(false);
 
   const list = useQuery({
-    queryKey: ['report-booking-detail', applied, page],
-    queryFn: () => api<Paged<Row>>(`/reports/booking-detail${qs({ ...applied, page, pageSize: 50 })}`),
+    queryKey: ['report-booking-detail', applied, page, pageSize],
+    queryFn: () => api<Paged<Row>>(`/reports/booking-detail${qs({ ...applied, page, pageSize })}`),
     placeholderData: keepPreviousData,
   });
+  const rows = list.data?.items ?? [];
+  const sel = rows.find((r) => r.lineId === selected) ?? null;
 
-  const apply = () => {
-    setApplied(f);
+  const apply = (next = f) => {
+    setApplied(next);
     setPage(1);
   };
+  const clear = () => {
+    setF(initial);
+    apply(initial);
+  };
+  const filtered = JSON.stringify(applied) !== JSON.stringify(initial);
   const exportXlsx = async () => {
     setExporting(true);
     try {
@@ -108,102 +151,94 @@ export function BookingDetailReportPage() {
   };
 
   const range = (from: 'requestFrom' | 'readyFrom' | 'expectedFrom', to: 'requestTo' | 'readyTo' | 'expectedTo', label: string) => (
-    <DateRangeInput label={label} from={f[from]} to={f[to]} onChange={(a, b) => setF({ ...f, [from]: a, [to]: b })} w={130} />
+    <DateRangeInput label={label} from={f[from]} to={f[to]} onChange={(a, b) => setF({ ...f, [from]: a, [to]: b })} w={125} />
   );
   const text = (k: keyof Filter, label: string, w = 170) => (
     <TextInput label={label} value={f[k] as string} onChange={(e) => setF({ ...f, [k]: e.currentTarget.value })} onKeyDown={(e) => e.key === 'Enter' && apply()} w={w} />
   );
 
-  const columns: Column<Row>[] = [
-    {
-      key: 'code',
-      title: 'Mã yêu cầu',
-      width: 120,
-      render: (r) => (
-        <Text component={Link} to={`/bookings/${r.bookingId}`} size="sm" c="blue">
-          {r.bookingCode}
-        </Text>
-      ),
-    },
-    { key: 'date', title: 'Ngày yêu cầu', render: (r) => fmtDate(r.requestDate), width: 100 },
-    { key: 'req', title: 'Người yêu cầu', render: (r) => r.requesterName, minWidth: 150 },
-    { key: 'reqPhone', title: 'SĐT người yêu cầu', render: (r) => r.requesterPhone ?? '', width: 120 },
-    { key: 'cust', title: 'Khách hàng', render: (r) => r.customerName, minWidth: 180 },
-    { key: 'carrier', title: 'Nhà cung cấp', render: (r) => r.carrierName ?? '', minWidth: 160 },
-    {
-      key: 'trip',
-      title: 'Mã chuyến',
-      width: 110,
-      render: (r) =>
-        r.tripId && dispatcher ? (
-          <Text component={Link} to={`/trips/${r.tripId}`} size="sm" c="blue">
-            {r.tripCode}
-          </Text>
-        ) : (
-          (r.tripCode ?? '')
-        ),
-    },
-    { key: 'driver', title: 'Tài xế', render: (r) => r.driverName ?? '', minWidth: 130 },
-    { key: 'driverPhone', title: 'SĐT tài xế', render: (r) => r.driverPhone ?? '', width: 110 },
-    { key: 'plate', title: 'Biển số xe', render: (r) => r.plateNo ?? '', width: 100 },
-    { key: 'from', title: 'Nơi đi', render: (r) => r.fromName, minWidth: 130 },
-    { key: 'to', title: 'Nơi đến', render: (r) => r.toName, minWidth: 130 },
-    { key: 'cap', title: 'Tải trọng', render: (r) => r.capacity ?? '', width: 80 },
-    { key: 'km', title: 'Số km', render: (r) => fmtNum(r.km), align: 'right', width: 80 },
-    { key: 'pk', title: 'Số kiện', render: (r) => fmtNum(r.packages), align: 'right', width: 80 },
-    { key: 'kg', title: 'Trọng lượng (kg)', render: (r) => fmtNum(r.weightKg), align: 'right', width: 110 },
-    { key: 'm3', title: 'Số khối (m³)', render: (r) => fmtNum(r.volumeM3), align: 'right', width: 100 },
-    { key: 'ready', title: 'Ngày xong hàng', render: (r) => fmtDate(r.readyDate), width: 110 },
-    { key: 'exp', title: 'Ngày mong muốn hàng về', render: (r) => fmtDate(r.expectedDate), width: 130 },
-    { key: 'prio', title: 'Ưu tiên', render: (r) => <StatusBadge map={PRIORITY} value={r.priority} />, width: 110 },
-    { key: 'unit', title: 'Đơn vị hạch toán', render: (r) => r.accountingUnit ?? '', minWidth: 150 },
-    { key: 'amount', title: 'Thành tiền', render: (r) => fmtMoney(r.amount), align: 'right', width: 120 },
-    { key: 'status', title: 'Trạng thái dòng', render: (r) => <StatusBadge map={LINE_STATUS} value={r.status} />, width: 150 },
-    { key: 'note', title: 'Ghi chú', render: (r) => r.note ?? '', minWidth: 200 },
-  ];
-
   return (
-    <>
-      <PageHeader
-        title="Báo cáo chi tiết yêu cầu book xe"
-        crumb="Báo cáo / Báo cáo chi tiết yêu cầu book xe"
-        actions={
-          <Button color="teal" leftSection={<IconFileSpreadsheet size={16} />} loading={exporting} onClick={() => void exportXlsx()}>
+    <WorkPage
+      title="Báo cáo chi tiết yêu cầu book xe"
+      subtitle="Mỗi dòng là một dòng chi tiết giao nhận của yêu cầu, kèm chuyến, nhà cung cấp, thành tiền phân bổ. Bấm đúp một dòng để mở yêu cầu. Xuất Excel lấy toàn bộ kết quả theo điều kiện lọc."
+      toolbar={
+        <Toolbar label="Thao tác với báo cáo">
+          <ToolButton icon={IconFileSpreadsheet} loading={exporting} onClick={() => void exportXlsx()}>
             Xuất Excel
-          </Button>
-        }
-      />
-      <Panel title="Điều kiện lọc">
-        <Group align="flex-end" wrap="wrap">
+          </ToolButton>
+          <ToolSep />
+          <ToolButton icon={IconClipboardList} blockedReason={sel ? null : PICK_ROW} onClick={() => sel && navigate(`/bookings/${sel.bookingId}`)}>
+            Mở yêu cầu
+          </ToolButton>
+          {dispatcher && (
+            <ToolButton
+              icon={IconTruckDelivery}
+              blockedReason={!sel ? PICK_ROW : !sel.tripId ? 'Dòng chưa được xếp chuyến.' : null}
+              onClick={() => sel?.tripId && navigate(`/trips/${sel.tripId}`)}
+            >
+              Mở chuyến
+            </ToolButton>
+          )}
+          <ToolSep />
+          <ToolButton icon={IconRefresh} loading={list.isFetching && !list.isLoading} onClick={() => void list.refetch()}>
+            Làm mới
+          </ToolButton>
+        </Toolbar>
+      }
+      filters={
+        <Group align="flex-end" gap="sm" wrap="wrap">
           {range('requestFrom', 'requestTo', 'Ngày yêu cầu')}
           {range('readyFrom', 'readyTo', 'Ngày xong hàng')}
           {range('expectedFrom', 'expectedTo', 'Ngày mong muốn hàng về')}
           <IdSelect label="Nhà cung cấp" data={carriers.options()} value={f.carrierId} onChange={(v) => setF({ ...f, carrierId: v })} w={200} />
           <OptionSelect label="Trạng thái dòng" clearable data={toOptions(LINE_STATUS)} value={f.status} onChange={(v) => setF({ ...f, status: v })} w={170} />
-          {text('requester', 'Người yêu cầu')}
-          {text('customer', 'Khách hàng')}
-          {text('from', 'Nơi đi', 140)}
-          {text('to', 'Nơi đến', 140)}
-          {text('driverPhone', 'SĐT tài xế', 130)}
-          {text('plateNo', 'Biển số xe', 120)}
-          <Button leftSection={<IconSearch size={16} />} onClick={apply}>
+          {text('requester', 'Người yêu cầu', 160)}
+          {text('customer', 'Khách hàng', 160)}
+          {text('from', 'Nơi đi', 130)}
+          {text('to', 'Nơi đến', 130)}
+          {text('driverPhone', 'SĐT tài xế', 120)}
+          {text('plateNo', 'Biển số xe', 110)}
+          <Button leftSection={<IconSearch size={16} />} onClick={() => apply()}>
             Tìm kiếm
           </Button>
+          {filtered && (
+            <Button variant="subtle" color="gray" leftSection={<IconFilterOff size={16} />} onClick={clear}>
+              Xóa lọc
+            </Button>
+          )}
         </Group>
-      </Panel>
-      <Panel title="Kết quả">
-        <DataTable
-          columns={columns}
-          rows={list.data?.items ?? []}
-          total={list.data?.total}
-          page={page}
-          pageSize={50}
-          onPage={setPage}
-          loading={list.isLoading}
-          rowKey={(r) => r.lineId}
-          minWidth={3200}
-        />
-      </Panel>
-    </>
+      }
+    >
+      <DataGrid
+        label="Báo cáo chi tiết yêu cầu book xe"
+        fill
+        dense
+        columns={COLUMNS}
+        rows={rows}
+        rowKey={(r) => r.lineId}
+        indexOffset={(page - 1) * pageSize}
+        frozen={1}
+        selectedKey={selected}
+        onRowClick={(r) => setSelected(r.lineId)}
+        onRowDoubleClick={(r) => navigate(`/bookings/${r.bookingId}`)}
+        loading={list.isFetching}
+        error={list.isError ? errorText(list.error) : null}
+        onRetry={() => void list.refetch()}
+        empty={<EmptyState filtered={filtered} what="dòng" onClear={clear} hint="Không có dòng nào trong khoảng ngày này." />}
+        footer={
+          <Pager
+            page={page}
+            pageSize={pageSize}
+            total={list.data?.total ?? 0}
+            onPage={setPage}
+            pageSizes={PAGE_SIZES}
+            onPageSize={(n) => {
+              setPageSize(n);
+              setPage(1);
+            }}
+          />
+        }
+      />
+    </WorkPage>
   );
 }

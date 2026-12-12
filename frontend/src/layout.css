@@ -1,0 +1,951 @@
+/*
+ * Khung ứng dụng, menu, trang làm việc, thanh công cụ và lưới danh sách theo quy tắc giao diện của MES (frontend/src/theme/global.css),
+ * màu theo bảng màu xanh của TMS. Token màu chung ở sheet.css (:root).
+ */
+:root {
+  --rail-bg: #ffffff;
+  --rail-ink: #2b3a4c;
+  --rail-ink-soft: #5d6e81;
+  --rail-hover: #f0f6fd;
+  --rail-active: #e3effc;
+  --grid-selected: #dceafb;
+  --grid-checked: #edf4fd;
+  --elev-1: 0 1px 2px rgba(17, 24, 39, 0.06), 0 1px 3px rgba(17, 24, 39, 0.08);
+}
+
+/* ===== Khung ứng dụng: thanh trên chạy hết chiều ngang; bên dưới là menu và vùng nội dung. Không có thanh cuộn ngoài: chỉ vùng nội dung
+   (hoặc lưới bên trong) cuộn ===== */
+.app {
+  box-sizing: border-box;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.app-header {
+  position: relative;
+  z-index: 40;
+  height: 56px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 16px;
+  background: var(--link);
+  color: #fff;
+}
+.app-brand {
+  min-width: 0;
+}
+.user-button {
+  color: #fff;
+  padding: 4px 8px;
+  border-radius: 8px;
+}
+.user-button:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+@media (max-width: 600px) {
+  .user-text {
+    display: none;
+  }
+}
+.app-frame {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+/*
+ * Vùng nội dung: chính vùng này cuộn. position: relative để phần tử position: absolute bên trong (chữ ẩn của Mantine…) lấy vùng này làm
+ * mốc, không làm cả trang dài ra (bài học MES task 5.254)
+ */
+.app-main {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px 20px 20px;
+  background: #f3f6fa;
+}
+
+/* ===== Menu bên trái (như thanh bên của MES): rút gọn còn biểu tượng, kéo mép phải để đổi độ rộng, các nhóm mở/gập được ===== */
+.rail {
+  position: relative;
+  z-index: 30;
+  width: var(--rail-w, 264px);
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--rail-bg);
+  border-right: 1px solid var(--app-line);
+  transition: width 200ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+.rail-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 12px 8px;
+  scrollbar-width: thin;
+}
+/* Nhóm cách nhau 12px, tiêu đề nhóm sát các mục của nó (4px): nhìn ra từng khối */
+.rail-section + .rail-section {
+  margin-top: 12px;
+}
+.rail-items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 4px;
+}
+.rail-btn,
+.rail-group-btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+  transition: background-color 120ms;
+}
+.rail-btn {
+  height: 36px;
+  padding: 0 12px;
+  color: var(--rail-ink);
+  font-size: 14px;
+  font-weight: 500;
+}
+.rail-btn > svg {
+  flex-shrink: 0;
+  color: var(--rail-ink-soft);
+}
+.rail-btn:hover,
+.rail-group-btn:hover {
+  background: var(--rail-hover);
+}
+.rail-btn[data-active] {
+  background: var(--rail-active);
+  color: #06488e;
+  font-weight: 600;
+}
+.rail-btn[data-active]::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--link);
+}
+.rail-btn[data-active] > svg {
+  color: var(--link);
+}
+/*
+ * Tiêu đề nhóm: chữ thường nhỏ, màu nhạt, thẳng mép chữ với biểu tượng các mục bên dưới (một cột); bấm để mở/gập, mũi tên quay khi gập.
+ * Biểu tượng nhóm chỉ hiện khi menu thu gọn (lúc đó tiêu đề nhóm chỉ còn biểu tượng)
+ */
+.rail-group-btn {
+  height: 28px;
+  padding: 0 8px 0 12px;
+  color: var(--rail-ink-soft);
+  font-size: 12px;
+  font-weight: 600;
+}
+.rail-group-icon {
+  flex-shrink: 0;
+  display: none;
+}
+.rail[data-collapsed='true'] .rail-group-icon {
+  display: block;
+}
+.rail-group-btn[data-active] {
+  color: var(--link);
+  background: var(--rail-active);
+}
+.rail-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+.rail-caret {
+  flex-shrink: 0;
+  transition: transform 150ms;
+}
+.rail-group-btn[aria-expanded='false'] .rail-caret {
+  transform: rotate(-90deg);
+}
+.rail-foot {
+  flex-shrink: 0;
+  display: flex;
+  justify-content: center;
+  padding: 8px;
+  border-top: 1px solid var(--app-line);
+  color: var(--rail-ink-soft);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.rail-foot .rail-label {
+  text-align: center;
+}
+
+/* Nút rút gọn/mở rộng: nút tròn nhỏ nằm trên mép phải menu */
+.rail-toggle {
+  position: absolute;
+  top: 14px;
+  right: -12px;
+  z-index: 2;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--app-line-strong);
+  background: var(--app-surface);
+  color: var(--app-ink);
+  box-shadow: var(--elev-1);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background-color 120ms, border-color 120ms, color 120ms;
+}
+.rail-toggle:hover {
+  background: var(--link);
+  border-color: var(--link);
+  color: #fff;
+}
+
+/* Vạch kéo đổi độ rộng menu: nằm đè mép trái vùng nội dung, không chiếm chỗ; dưới menu (z-index 30) để nút rút gọn vẫn bấm được */
+.rail-resizer {
+  position: relative;
+  z-index: 29;
+  flex: none;
+  width: 8px;
+  margin-right: -8px;
+}
+.splitter.rail-resizer[data-orientation='vertical']::after {
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 3px;
+  height: auto;
+  border-radius: 0;
+  transform: none;
+  background: transparent;
+}
+.splitter.rail-resizer:hover::after,
+.splitter.rail-resizer:focus-visible::after,
+.splitter.rail-resizer[data-dragging]::after {
+  background: var(--link);
+}
+.rail-resizer.focus-ring:focus-visible {
+  outline-offset: -2px;
+  box-shadow: none;
+}
+@media (pointer: coarse) {
+  .rail-resizer {
+    width: 16px;
+    margin-right: -16px;
+  }
+}
+body[data-resizing] .rail {
+  transition: none;
+}
+
+/* Thu gọn: chỉ còn biểu tượng (tên hiện khi rê chuột); nhóm vẫn mở/gập được, tiêu đề nhóm là biểu tượng nhóm có vạch ngăn */
+.rail[data-collapsed='true'] {
+  width: 68px;
+}
+.rail[data-collapsed='true'] .rail-label,
+.rail[data-collapsed='true'] .rail-caret {
+  display: none;
+}
+.rail[data-collapsed='true'] .rail-btn {
+  justify-content: center;
+  padding: 0;
+}
+.rail[data-collapsed='true'] .rail-group-btn {
+  justify-content: center;
+  height: 32px;
+  padding: 0;
+  border-top: 1px solid var(--app-line);
+  border-radius: 0 0 6px 6px;
+}
+.rail[data-collapsed='true'] .rail-group-btn[aria-expanded='false']::after {
+  content: '';
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  width: 5px;
+  height: 5px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+  opacity: 0.7;
+}
+.rail[data-collapsed='true'] .rail-foot {
+  display: none;
+}
+
+/* Điện thoại: menu là khung trượt từ trái đè lên nội dung (nút ☰ ở thanh trên), luôn đầy đủ chữ */
+.rail-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 29;
+  background: rgba(15, 23, 42, 0.35);
+}
+@media (max-width: 767.98px) {
+  .rail {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: min(300px, 85vw);
+    transform: translateX(-100%);
+    transition: transform 200ms;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.2);
+  }
+  .rail[data-mobile-open] {
+    transform: none;
+  }
+  .app-main {
+    padding: 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rail,
+  .rail-caret {
+    transition: none;
+  }
+}
+
+/* Thanh kéo dùng chung (Splitter) */
+.splitter {
+  position: relative;
+  touch-action: none;
+  outline: none;
+}
+.splitter[data-orientation='vertical'] {
+  cursor: col-resize;
+}
+.splitter::after {
+  content: '';
+  position: absolute;
+  border-radius: 2px;
+  background: var(--app-line-strong);
+  transition: background 120ms;
+}
+body[data-resizing='vertical'] {
+  cursor: col-resize;
+  user-select: none;
+}
+
+/* ===== Trang làm việc: tiêu đề, thanh công cụ, dải lọc, thân trang. Màn danh sách vừa khít vùng nội dung, lưới kéo kín đến chân trang ===== */
+.work-page {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+/* Màn sửa chứng từ (dài): cả trang cuộn, tiêu đề và thanh công cụ dính trên cùng */
+.work-page[data-scroll] {
+  height: auto;
+  min-height: 100%;
+}
+.work-top {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/* Bù đúng phần đệm của .app-main (16px 20px) để dải dính sát mép trên, phủ kín hai bên khi cuộn */
+.work-page[data-scroll] > .work-top {
+  position: sticky;
+  top: -16px;
+  z-index: 20;
+  margin: -16px -20px 0;
+  padding: 16px 20px 8px;
+  background: #f3f6fa;
+}
+.work-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  min-height: 32px;
+}
+.page-title-text {
+  font-size: 20px;
+  line-height: 1.25;
+  color: var(--app-ink);
+}
+.page-title {
+  width: fit-content;
+  max-width: 100%;
+  border-radius: 4px;
+  cursor: help;
+}
+.page-title-info {
+  flex-shrink: 0;
+  color: var(--mantine-color-dimmed);
+  transition: color 120ms;
+}
+.page-title-btn {
+  display: inline-flex;
+  padding: 2px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  cursor: help;
+}
+.page-title:hover .page-title-info,
+.page-title:focus-within .page-title-info {
+  color: var(--link);
+}
+.work-filters {
+  flex-shrink: 0;
+  padding: 8px 12px 12px;
+  border: 1px solid var(--app-line);
+  border-radius: 8px;
+  background: var(--app-section);
+}
+.work-filters .mantine-InputWrapper-label {
+  font-size: var(--app-fs-12);
+  font-weight: 600;
+  color: var(--app-ink-soft);
+}
+.work-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.work-page[data-scroll] > .work-body {
+  flex: none;
+}
+@media (max-width: 767.98px) {
+  .work-page[data-scroll] > .work-top {
+    top: -12px;
+    margin: -12px -12px 0;
+    padding: 12px 12px 8px;
+  }
+}
+
+/*
+ * ===== Thanh công cụ: một dải gọn, nút cùng kiểu, nhóm ngăn bằng vạch. Biểu tượng cùng màu chữ phụ; chỉ hai màu có nghĩa: xanh cho thao
+ * tác tạo mới của màn, đỏ cho xóa. Nút Lưu (primary) là chỗ duy nhất tô nền =====
+ */
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px;
+  border: 1px solid var(--app-line);
+  border-radius: 8px;
+  background: var(--app-surface);
+  box-shadow: var(--elev-1);
+}
+.toolbar-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+.toolbar-end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 4px;
+  color: var(--app-ink-soft);
+  font-size: var(--app-fs-13);
+}
+.toolbar-sep {
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: var(--app-line-strong);
+}
+.toolbar-btn {
+  font-weight: 600;
+}
+.toolbar-btn[data-tone] {
+  color: var(--app-ink);
+}
+.toolbar-btn[data-tone] .mantine-Button-section {
+  color: var(--app-ink-soft);
+}
+.toolbar-btn[data-tone='blue'] .mantine-Button-section {
+  color: var(--link);
+}
+.toolbar-btn[data-tone='red'] .mantine-Button-section {
+  color: var(--error);
+}
+.toolbar-btn[data-tone]:hover {
+  background: var(--rail-hover);
+}
+/* Nút bị khóa (có lý do): mờ đi nhưng vẫn rê chuột, Tab tới được để đọc lý do */
+.toolbar-btn[data-disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+  background: transparent;
+}
+.toolbar-tip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ===== Lưới danh sách dùng chung (DataGrid, chép từ MES) ===== */
+.grid-wrap {
+  border: 1px solid var(--app-line);
+  border-radius: 8px;
+  background: var(--app-surface);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+/* Sàn 140px (tiêu đề, vài dòng, chân lưới): cửa sổ thấp thì lưới co lại và cuộn bên trong, vùng nội dung không cuộn */
+.grid-wrap[data-fill] {
+  flex: 1;
+  min-height: 140px;
+}
+.grid-scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.grid {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  white-space: nowrap;
+  font-size: var(--app-fs-13);
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.grid th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--app-head);
+  border-bottom: 1px solid var(--app-line-strong);
+  border-right: 1px solid var(--app-line);
+  padding: 7px 10px;
+  text-align: left;
+  font-size: var(--app-fs-12);
+  line-height: 16px;
+  font-weight: 700;
+  color: var(--app-ink);
+}
+.grid td {
+  border-bottom: 1px solid var(--app-line);
+  border-right: 1px solid var(--app-line);
+  padding: 6px 10px;
+  background: var(--app-surface);
+}
+.grid[data-dense] td {
+  padding: 4px 8px;
+}
+.grid th:last-child,
+.grid td:last-child {
+  border-right: 0;
+}
+.grid thead tr.grid-head-group th {
+  height: 31px;
+  box-sizing: border-box;
+}
+.grid thead tr.grid-head-group th.grid-group {
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+  border-bottom-color: var(--app-line);
+}
+.grid thead tr.grid-head-sub th {
+  top: 31px;
+  text-align: center;
+}
+.grid td[data-num] {
+  font-weight: 600;
+}
+.grid tbody tr[data-clickable] {
+  cursor: pointer;
+}
+.grid tbody tr:hover td {
+  background: var(--app-row-hover);
+}
+.grid tbody tr:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: -2px;
+}
+.grid tbody tr[data-checked] td {
+  background: var(--grid-checked);
+}
+.grid tbody tr[data-selected] td {
+  background: var(--grid-selected);
+}
+.grid tbody tr[data-selected] td:first-child,
+.grid tbody tr[data-checked] td:first-child {
+  box-shadow: inset 3px 0 0 var(--link);
+}
+/* Chế độ chọn dòng (popup Lấy dữ liệu): kéo chuột qua dòng để tích, không bôi đen chữ */
+.grid-wrap[data-pick] tbody {
+  user-select: none;
+}
+.grid-wrap[data-pick] tbody tr:hover td {
+  background: #e6f0fc;
+}
+.grid-wrap[data-pick] tbody tr[data-checked]:hover td {
+  background: #dbe9fb;
+}
+.grid-index {
+  width: 48px;
+  text-align: center !important;
+  color: var(--app-ink-soft);
+}
+.grid-check {
+  width: 36px;
+  text-align: center !important;
+  cursor: pointer;
+}
+.grid-sort {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+.grid-sort-icon {
+  color: var(--app-ink-soft);
+}
+.grid-sort-icon[data-active] {
+  color: var(--link);
+}
+.grid-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.grid-head[data-align='right'] {
+  justify-content: flex-end;
+}
+.grid-head[data-align='center'] {
+  justify-content: center;
+}
+.grid-head-label {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.grid th[data-filtered] {
+  box-shadow: inset 0 -2px 0 var(--link);
+}
+.grid-resize {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 7px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 2;
+}
+.grid-resize::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  right: 2px;
+  width: 2px;
+  border-radius: 1px;
+  background: transparent;
+}
+.grid th:hover > .grid-resize::after {
+  background: var(--app-line-strong);
+}
+.grid-resize:hover::after,
+.grid-resize:active::after {
+  background: var(--link);
+}
+.grid-resize:focus-visible {
+  outline: none;
+}
+.grid-resize:focus-visible::after {
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--link);
+}
+@media (pointer: coarse) {
+  .grid-resize {
+    width: 12px;
+  }
+}
+.grid[data-fixed] th,
+.grid[data-fixed] td {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.grid .grid-filler {
+  padding: 0;
+  border-right: 0;
+}
+.grid-index-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin: -4px 0;
+}
+.grid td[data-frozen] {
+  z-index: 1;
+}
+.grid th[data-frozen-last],
+.grid td[data-frozen-last] {
+  box-shadow: inset -2px 0 0 var(--app-line-strong);
+}
+.grid th[data-frozen-last][data-filtered] {
+  box-shadow: inset -2px 0 0 var(--app-line-strong), inset 0 -2px 0 var(--link);
+}
+.grid tbody tr.grid-group-row td,
+.grid tbody tr.grid-group-row:hover td {
+  background: var(--app-section);
+  font-weight: 700;
+  color: var(--app-ink);
+}
+.grid[data-fixed] tbody tr.grid-group-row td,
+.grid[data-fixed] tbody tr.grid-detail-row td {
+  overflow: visible;
+}
+.grid tbody tr.grid-detail-row td {
+  padding-top: 2px;
+  color: var(--app-ink-soft);
+  font-size: var(--app-fs-12);
+  white-space: normal;
+}
+.grid-span-cell {
+  position: sticky;
+  left: 10px;
+  display: inline-block;
+  max-width: calc(100vw - 80px);
+}
+.grid thead tr.grid-summary td {
+  position: sticky;
+  top: var(--grid-summary-top, 0px);
+  z-index: 2;
+  background: var(--app-section);
+  border-bottom: 2px solid var(--app-line-strong);
+  font-weight: 700;
+  color: var(--app-ink);
+}
+.grid td[data-merged] {
+  vertical-align: middle;
+}
+.grid-loading {
+  position: absolute;
+  inset: 40px 0 auto;
+  display: grid;
+  place-items: center;
+}
+/* Đổi trang, tìm lại: lưới giữ dữ liệu cũ nhưng mờ đi và có vạch chạy, người xem biết đang tải */
+.grid-wrap[data-refreshing] {
+  position: relative;
+}
+.grid-wrap[data-refreshing] tbody {
+  opacity: 0.55;
+  transition: opacity 120ms 150ms;
+}
+.grid-wrap[data-refreshing]::before {
+  content: '';
+  position: absolute;
+  z-index: 3;
+  inset: 0 0 auto;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--link), transparent);
+  background-size: 40% 100%;
+  background-repeat: no-repeat;
+  animation: grid-progress 1s linear infinite;
+}
+@keyframes grid-progress {
+  from {
+    background-position: -40% 0;
+  }
+  to {
+    background-position: 140% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .grid-wrap[data-refreshing][data-refreshing]::before {
+    animation: none;
+    background: var(--link);
+    opacity: 0.5;
+  }
+}
+.grid .cell-clip {
+  display: inline-block;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+.cell-empty {
+  color: var(--app-ink-soft);
+}
+.cell-code {
+  font-weight: 600;
+  color: #06488e;
+}
+/* Chân lưới: số dòng, tổng, phân trang */
+.grid-foot {
+  flex-shrink: 0;
+  border-top: 1px solid var(--app-line);
+  background: var(--app-section);
+}
+
+/* Báo cáo vận chuyển: khung trắng kéo kín chân trang, dòng kỳ báo cáo rồi bảng ma trận cuộn bên trong */
+.report-box {
+  flex: 1;
+  min-height: 160px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--app-line);
+  border-radius: 8px;
+  background: var(--app-surface);
+}
+.report-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.report-grid th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.report-grid thead tr + tr th {
+  top: 31px;
+}
+.report-period {
+  color: var(--app-ink-soft);
+  font-size: var(--app-fs-13);
+}
+.report-period b {
+  color: var(--app-ink);
+  font-weight: 600;
+}
+
+/* Thanh công cụ trong popup (báo giá): ngay dưới tiêu đề popup */
+.modal-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  margin-bottom: 12px;
+  background: var(--app-surface);
+}
+.modal-toolbar .toolbar {
+  box-shadow: none;
+  background: var(--app-section);
+}
+
+/* Dòng hướng dẫn cách chọn ở chân lưới chọn dòng (Lấy dữ liệu) */
+.pick-hint {
+  flex-shrink: 0;
+  padding: 8px 12px;
+  border-top: 1px solid var(--app-line);
+  background: var(--app-section);
+  color: var(--app-ink-soft);
+  font-size: var(--app-fs-12);
+}
+
+/* Nhãn trạng thái trong lưới: không bị bảng co cột cắt thành "Trung …" (nhãn của Mantine tự cắt chữ nên bề rộng tối thiểu của ô gần 0) */
+.grid td .mantine-Badge-root,
+.grid td .mantine-Badge-label {
+  overflow: visible;
+}
+
+/* Mức độ ưu tiên: chấm màu + chữ thường (không tô nhãn), để cột Trạng thái là nhãn màu duy nhất của dòng */
+.dot-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.dot-label::before {
+  content: '';
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dot, var(--app-line-strong));
+}
+
+/* Trang chủ: thẻ số liệu (nhãn, con số) và thẻ đếm yêu cầu theo trạng thái */
+.stat-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  height: 100%;
+  padding: 16px;
+  border: 1px solid var(--app-line);
+  border-radius: 8px;
+  background: var(--app-surface);
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 120ms, background-color 120ms;
+}
+a.stat-card:hover {
+  border-color: var(--app-line-strong);
+  background: var(--app-row-hover);
+}
+.stat-label {
+  color: var(--app-ink-soft);
+  font-size: var(--app-fs-13);
+  line-height: 20px;
+}
+.stat-value {
+  color: var(--app-ink);
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.stat-card[data-small] {
+  padding: 12px;
+}
+.stat-card[data-small] .stat-value {
+  font-size: 22px;
+}
+.stat-card[data-zero] .stat-value {
+  color: var(--app-ink-soft);
+}
+/* Nhãn dài xuống dòng: chấm thẳng dòng chữ đầu */
+.stat-label.dot-label {
+  align-items: flex-start;
+}
+.stat-label.dot-label::before {
+  margin-top: 6px;
+}

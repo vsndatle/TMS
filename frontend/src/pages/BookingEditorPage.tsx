@@ -1,5 +1,5 @@
-import { Alert, Button, Center, Group, Loader, Text, TextInput, Tooltip } from '@mantine/core';
-import { IconArrowLeft, IconDeviceFloppy, IconLock, IconSend, IconTrash } from '@tabler/icons-react';
+import { Alert, Center, Group, Loader, Text, TextInput } from '@mantine/core';
+import { IconDeviceFloppy, IconList, IconLock, IconPlus, IconSend, IconTrash } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -7,7 +7,9 @@ import { DateField } from '../components/DateField';
 import { FieldHint } from '../components/FieldHint';
 import { SheetGrid, sheetDate, sheetDecimal, sheetNumber, sheetReadonly, sheetText, type SheetColumn } from '../components/SheetGrid';
 import { sheetCatalog, sheetFixed } from '../components/sheetColumns';
-import { OptionSelect, PageHeader, Panel, StatusBadge, confirmDelete, notifyError, notifyOk } from '../components/ui';
+import { ToolButton, ToolSep, Toolbar, useToolHotkeys } from '../components/Toolbar';
+import { WorkPage } from '../components/WorkPage';
+import { OptionSelect, Panel, StatusBadge, confirmDelete, notifyError, notifyOk } from '../components/ui';
 import { api } from '../lib/api';
 import { useCatalog } from '../lib/catalogs';
 import { BOOKING_STATUS, BOOKING_USER_STATUSES, LINE_STATUS, PRIORITY, TRIP_NEW, TRIP_STATUS, toOptions } from '../lib/constants';
@@ -237,6 +239,9 @@ export function BookingEditorPage() {
     onError: notifyError,
   });
 
+  // Ctrl+S: lưu giữ nguyên trạng thái đang chọn (như nút Lưu)
+  useToolHotkeys({ save: form && (!d || d.canEdit) && !save.isPending ? () => save.mutate(form.status) : null });
+
   if (bookingId && detail.isError) {
     return (
       <Alert color="red" title="Không mở được yêu cầu">
@@ -259,44 +264,50 @@ export function BookingEditorPage() {
   };
   const statusOptions = toOptions(BOOKING_STATUS, BOOKING_USER_STATUSES.includes(form.status) ? BOOKING_USER_STATUSES : [form.status]);
 
+  const delReason = !d ? 'Yêu cầu chưa lưu.' : !canEdit ? 'Bạn chỉ xem được yêu cầu này.' : locked ? 'Yêu cầu đã được xếp chuyến: gỡ các dòng khỏi chuyến trước khi xóa.' : null;
+  const sendReason = !canEdit ? 'Bạn chỉ xem được yêu cầu này.' : locked || form.status !== 1 ? 'Chỉ gửi được yêu cầu đang Tạo mới.' : null;
+
   return (
-    <>
-      <PageHeader
-        title={d ? `Yêu cầu book xe ${d.code}` : 'Thêm yêu cầu book xe'}
-        crumb="Danh mục chức năng / Yêu cầu book xe"
-        actions={
-          <>
-            <Button variant="default" component={Link} to="/bookings" leftSection={<IconArrowLeft size={16} />}>
-              Danh sách
-            </Button>
-            {d && canEdit && !locked && (
-              <Button variant="default" color="red" leftSection={<IconTrash size={16} />} onClick={() => confirmDelete(`yêu cầu ${d.code}`, () => remove.mutate())}>
-                Xóa
-              </Button>
-            )}
-            {canEdit && (
-              <Button variant={form.status === 1 ? 'light' : 'filled'} leftSection={<IconDeviceFloppy size={16} />} loading={save.isPending} onClick={() => save.mutate(form.status)}>
-                Lưu
-              </Button>
-            )}
-            {canEdit && !locked && form.status === 1 && (
-              <Tooltip label="Lưu và chuyển trạng thái Chờ xác nhận để bộ phận điều phối xếp chuyến">
-                <Button leftSection={<IconSend size={16} />} loading={save.isPending} onClick={() => save.mutate(2)}>
-                  Gửi điều phối
-                </Button>
-              </Tooltip>
-            )}
-          </>
-        }
-      />
+    <WorkPage
+      scroll
+      title={d ? `Yêu cầu book xe ${d.code}` : 'Thêm yêu cầu book xe'}
+      subtitle="Người yêu cầu nhập thông tin chung và chi tiết giao nhận, Lưu (Ctrl+S) để giữ ở trạng thái Tạo mới, Gửi điều phối để chuyển Chờ xác nhận cho bộ phận điều phối xếp chuyến."
+      meta={d && <StatusBadge map={BOOKING_STATUS} value={d.status} />}
+      toolbar={
+        <Toolbar label="Thao tác với yêu cầu book xe" end={dirty ? <Text size="sm" c="orange.8">Có thay đổi chưa lưu</Text> : undefined}>
+          <ToolButton icon={IconList} to="/bookings">
+            Danh sách
+          </ToolButton>
+          <ToolButton icon={IconPlus} tone="blue" to="/bookings/new">
+            Thêm mới
+          </ToolButton>
+          <ToolSep />
+          <ToolButton icon={IconDeviceFloppy} primary blockedReason={canEdit ? null : 'Bạn chỉ xem được yêu cầu này.'} loading={save.isPending && save.variables === form.status} onClick={() => save.mutate(form.status)} shortcut="Ctrl+S">
+            Lưu
+          </ToolButton>
+          <ToolButton
+            icon={IconSend}
+            blockedReason={sendReason}
+            tip="Lưu và chuyển trạng thái Chờ xác nhận để bộ phận điều phối xếp chuyến"
+            loading={save.isPending && save.variables === 2 && form.status !== 2}
+            onClick={() => save.mutate(2)}
+          >
+            Gửi điều phối
+          </ToolButton>
+          <ToolButton icon={IconTrash} tone="red" blockedReason={delReason} loading={remove.isPending} onClick={() => d && confirmDelete(`yêu cầu ${d.code}`, () => remove.mutate())}>
+            Xóa
+          </ToolButton>
+        </Toolbar>
+      }
+    >
       {locked && (
-        <Alert color="blue" icon={<IconLock size={18} />} mb="md">
+        <Alert color="blue" icon={<IconLock size={18} />}>
           Yêu cầu đã được xếp chuyến: chi tiết giao nhận và trạng thái do chuyến vận chuyển quản lý. Chỉ sửa được mức độ ưu tiên, số điện thoại, ghi chú.
           {dispatcher && ' Muốn đổi chi tiết, hãy gỡ dòng khỏi chuyến trước.'}
         </Alert>
       )}
       {!canEdit && (
-        <Alert color="gray" mb="md">
+        <Alert color="gray">
           Bạn chỉ xem được yêu cầu này (người tạo: {d?.requesterName}).
         </Alert>
       )}
@@ -355,7 +366,7 @@ export function BookingEditorPage() {
           )}
         </div>
       </Panel>
-    </>
+    </WorkPage>
   );
 }
 

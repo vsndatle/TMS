@@ -1,15 +1,21 @@
-import { ActionIcon, Alert, Button, Group, Modal, Tabs, Text, TextInput, Tooltip } from '@mantine/core';
-import { IconCircleCheck, IconCopy, IconEdit, IconEye, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
+import { Alert, Button, Group, Modal, Tabs, Text, TextInput } from '@mantine/core';
+import { IconArrowBackUp, IconCircleCheck, IconCopy, IconDeviceFloppy, IconEdit, IconEye, IconFilterOff, IconPlus, IconRefresh, IconSearch, IconTrash, IconX } from '@tabler/icons-react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useRef, useState } from 'react';
+import { PICK_ROW } from '../components/ActionButton';
+import { DataGrid, type Column } from '../components/DataGrid';
 import { DateField } from '../components/DateField';
+import { EmptyState } from '../components/EmptyState';
+import { PAGE_SIZES, Pager } from '../components/Pager';
 import { SheetGrid, sheetDecimal, sheetSelect, sheetSuggest, type SheetColumn } from '../components/SheetGrid';
 import { sheetCatalog } from '../components/sheetColumns';
-import { DataTable, IdSelect, OptionSelect, PageHeader, Panel, StatusBadge, confirmDelete, notifyError, notifyOk, type Column } from '../components/ui';
+import { ToolButton, ToolSep, Toolbar, useToolHotkeys } from '../components/Toolbar';
+import { WorkPage } from '../components/WorkPage';
+import { IdSelect, OptionSelect, StatusBadge, confirmDelete, notifyError, notifyOk } from '../components/ui';
 import { api, qs, type Paged } from '../lib/api';
 import { useCatalog } from '../lib/catalogs';
 import { RATE_APPROVED, RATE_STATUS, toOptions } from '../lib/constants';
-import { fmtDate, fmtMoney, fmtNum, todayStr } from '../lib/format';
+import { errorText, fmtDate, todayStr } from '../lib/format';
 
 interface RouteRow {
   routeId: number;
@@ -116,6 +122,29 @@ interface Filter {
   status: string | null;
 }
 
+const COLUMNS: Column<RouteRow>[] = [
+  { key: 'carrierName', title: 'Nhà cung cấp', maxWidth: 260 },
+  { key: 'fromName', title: 'Nơi đi', maxWidth: 200 },
+  { key: 'toName', title: 'Nơi đến', maxWidth: 200 },
+  { key: 'km', title: 'Số km', format: 'number' },
+  { key: 'capacity', title: 'Tải trọng' },
+  { key: 'price', title: 'Giá cước', format: 'money' },
+  { key: 'validFrom', title: 'Hiệu lực từ', format: 'date' },
+  {
+    key: 'validTo',
+    title: 'Đến ngày',
+    render: (r) =>
+      r.validTo ? (
+        fmtDate(r.validTo)
+      ) : (
+        <Text size="sm" c="dimmed" span>
+          Đến khi có báo giá mới
+        </Text>
+      ),
+  },
+  { key: 'status', title: 'Trạng thái', render: (r) => <StatusBadge map={RATE_STATUS} value={r.status} /> },
+];
+
 export function RateCardsPage() {
   const qc = useQueryClient();
   const carriers = useCatalog('carriers');
@@ -124,14 +153,19 @@ export function RateCardsPage() {
   const [f, setF] = useState<Filter>(initial);
   const [applied, setApplied] = useState<Filter>(initial);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
+  const [selected, setSelected] = useState<number | null>(null);
   const [form, setForm] = useState<CardForm | null>(null);
 
   const capacities = useQuery({ queryKey: ['capacities'], queryFn: () => api<string[]>('/rate-cards/capacities') });
   const list = useQuery({
-    queryKey: ['rate-routes', applied, page],
-    queryFn: () => api<Paged<RouteRow>>(`/rate-cards/routes${qs({ ...applied, page, pageSize: 20 })}`),
+    queryKey: ['rate-routes', applied, page, pageSize],
+    queryFn: () => api<Paged<RouteRow>>(`/rate-cards/routes${qs({ ...applied, page, pageSize })}`),
     placeholderData: keepPreviousData,
   });
+  const rows = list.data?.items ?? [];
+  const sel = rows.find((r) => r.routeId === selected) ?? null;
+  const approved = sel?.status === RATE_APPROVED;
 
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ['rate-routes'] });
@@ -163,104 +197,118 @@ export function RateCardsPage() {
     mutationFn: (routeId: number) => api(`/rate-cards/routes/${routeId}`, { method: 'DELETE' }),
     onSuccess: () => {
       notifyOk('Đã xóa tuyến.');
+      setSelected(null);
       refresh();
     },
     onError: notifyError,
   });
 
-  const columns: Column<RouteRow>[] = [
-    { key: 'carrier', title: 'Nhà cung cấp', render: (r) => r.carrierName, minWidth: 200 },
-    { key: 'from', title: 'Nơi đi', render: (r) => r.fromName, minWidth: 140 },
-    { key: 'to', title: 'Nơi đến', render: (r) => r.toName, minWidth: 140 },
-    { key: 'km', title: 'Số km', render: (r) => fmtNum(r.km), align: 'right', width: 90 },
-    { key: 'cap', title: 'Tải trọng', render: (r) => r.capacity, width: 100 },
-    { key: 'price', title: 'Giá cước', render: (r) => fmtMoney(r.price), align: 'right', width: 130 },
-    { key: 'vf', title: 'Hiệu lực từ', render: (r) => fmtDate(r.validFrom), width: 110 },
-    { key: 'vt', title: 'Đến ngày', render: (r) => (r.validTo ? fmtDate(r.validTo) : <Text size="sm" c="dimmed">Đến khi có báo giá mới</Text>), width: 150 },
-    { key: 'status', title: 'Trạng thái', render: (r) => <StatusBadge map={RATE_STATUS} value={r.status} />, width: 110 },
-    {
-      key: 'act',
-      title: '',
-      width: 150,
-      align: 'right',
-      render: (r) => {
-        const approved = r.status === RATE_APPROVED;
-        return (
-          <Group gap={4} justify="flex-end" wrap="nowrap" onClick={(e) => e.stopPropagation()}>
-            <Tooltip label={approved ? 'Xem báo giá' : 'Sửa báo giá'}>
-              <ActionIcon variant="subtle" onClick={() => void open(r.rateCardId)}>
-                {approved ? <IconEye size={18} /> : <IconEdit size={18} />}
-              </ActionIcon>
-            </Tooltip>
-            {!approved && (
-              <Tooltip label="Duyệt báo giá">
-                <ActionIcon variant="subtle" color="teal" loading={approveRow.isPending && approveRow.variables === r.rateCardId} onClick={() => approveRow.mutate(r.rateCardId)}>
-                  <IconCircleCheck size={18} />
-                </ActionIcon>
-              </Tooltip>
-            )}
-            <Tooltip label="Sao chép thành báo giá mới (đổi giá)">
-              <ActionIcon variant="subtle" color="grape" onClick={() => void open(r.rateCardId, true)}>
-                <IconCopy size={18} />
-              </ActionIcon>
-            </Tooltip>
-            {!approved && (
-              <Tooltip label="Xóa tuyến">
-                <ActionIcon variant="subtle" color="red" onClick={() => confirmDelete(`tuyến ${r.fromName} → ${r.toName} (${r.capacity}) của ${r.carrierName}`, () => removeRoute.mutate(r.routeId))}>
-                  <IconTrash size={18} />
-                </ActionIcon>
-              </Tooltip>
-            )}
-          </Group>
-        );
-      },
-    },
-  ];
-
-  const apply = () => {
-    setApplied(f);
+  const apply = (next = f) => {
+    setApplied(next);
     setPage(1);
   };
+  const clear = () => {
+    setF(initial);
+    apply(initial);
+  };
+  const filtered = JSON.stringify(applied) !== JSON.stringify(initial);
 
   return (
-    <>
-      <PageHeader
-        title="Tuyến và giá cước"
-        crumb="Danh mục chức năng / Tuyến và giá cước"
-        actions={
-          <Button leftSection={<IconPlus size={16} />} onClick={() => setForm(emptyForm())}>
+    <WorkPage
+      title="Tuyến và giá cước"
+      subtitle='Mỗi dòng là một tuyến (nơi đi → nơi đến, tải trọng) của một báo giá. Báo giá Nháp sửa được, chuyến chưa dùng. Báo giá Đã duyệt không sửa được; đổi giá thì Sao chép thành báo giá mới có "hiệu lực từ" sau báo giá cũ rồi duyệt. Chuyến lấy báo giá đã duyệt có "hiệu lực từ" mới nhất tại ngày lập chuyến. Bấm đúp một dòng để mở báo giá.'
+      toolbar={
+        <Toolbar label="Thao tác với báo giá">
+          <ToolButton icon={IconPlus} tone="blue" onClick={() => setForm(emptyForm())}>
             Thêm báo giá
-          </Button>
-        }
-      />
-      <Panel title="Điều kiện lọc">
-        <Group align="flex-end" wrap="wrap">
-          <IdSelect label="Nhà cung cấp" data={carriers.options()} value={f.carrierId} onChange={(v) => setF({ ...f, carrierId: v })} w={240} />
-          <IdSelect label="Nơi đi" data={locations.options()} value={f.fromId} onChange={(v) => setF({ ...f, fromId: v })} w={180} />
-          <IdSelect label="Nơi đến" data={locations.options()} value={f.toId} onChange={(v) => setF({ ...f, toId: v })} w={180} />
+          </ToolButton>
+          <ToolButton icon={approved ? IconEye : IconEdit} blockedReason={sel ? null : PICK_ROW} onClick={() => sel && void open(sel.rateCardId)}>
+            {approved ? 'Xem' : 'Sửa'}
+          </ToolButton>
+          <ToolButton
+            icon={IconCircleCheck}
+            blockedReason={!sel ? PICK_ROW : approved ? 'Báo giá đã duyệt.' : null}
+            loading={approveRow.isPending}
+            onClick={() => sel && approveRow.mutate(sel.rateCardId)}
+          >
+            Duyệt
+          </ToolButton>
+          <ToolButton icon={IconCopy} blockedReason={sel ? null : PICK_ROW} onClick={() => sel && void open(sel.rateCardId, true)} tip="Sao chép thành báo giá mới (đổi giá)">
+            Sao chép
+          </ToolButton>
+          <ToolButton
+            icon={IconTrash}
+            tone="red"
+            blockedReason={!sel ? PICK_ROW : approved ? 'Báo giá đã duyệt: không xóa được tuyến. Bỏ duyệt trước (khi chưa có chuyến dùng).' : null}
+            loading={removeRoute.isPending}
+            onClick={() => sel && confirmDelete(`tuyến ${sel.fromName} → ${sel.toName} (${sel.capacity}) của ${sel.carrierName}`, () => removeRoute.mutate(sel.routeId))}
+          >
+            Xóa tuyến
+          </ToolButton>
+          <ToolSep />
+          <ToolButton icon={IconRefresh} loading={list.isFetching && !list.isLoading} onClick={() => void list.refetch()}>
+            Làm mới
+          </ToolButton>
+        </Toolbar>
+      }
+      filters={
+        <Group align="flex-end" gap="sm" wrap="wrap">
+          <IdSelect label="Nhà cung cấp" data={carriers.options()} value={f.carrierId} onChange={(v) => setF({ ...f, carrierId: v })} w={230} />
+          <IdSelect label="Nơi đi" data={locations.options()} value={f.fromId} onChange={(v) => setF({ ...f, fromId: v })} w={170} />
+          <IdSelect label="Nơi đến" data={locations.options()} value={f.toId} onChange={(v) => setF({ ...f, toId: v })} w={170} />
           <OptionSelect
             label="Tải trọng"
             clearable
             data={(capacities.data ?? []).map((c) => ({ value: c, label: c }))}
             value={f.capacity || null}
             onChange={(v) => setF({ ...f, capacity: v ?? '' })}
-            w={140}
+            w={130}
           />
-          <DateField label="Hiệu lực tại ngày" value={f.activeOn} onChange={(v) => setF({ ...f, activeOn: v || null })} w={150} />
-          <OptionSelect label="Trạng thái" clearable data={toOptions(RATE_STATUS)} value={f.status} onChange={(v) => setF({ ...f, status: v })} w={140} />
-          <Button leftSection={<IconSearch size={16} />} onClick={apply}>
+          <DateField label="Hiệu lực tại ngày" value={f.activeOn} onChange={(v) => setF({ ...f, activeOn: v || null })} w={140} />
+          <OptionSelect label="Trạng thái" clearable data={toOptions(RATE_STATUS)} value={f.status} onChange={(v) => setF({ ...f, status: v })} w={130} />
+          <Button leftSection={<IconSearch size={16} />} onClick={() => apply()}>
             Tìm kiếm
           </Button>
+          {filtered && (
+            <Button variant="subtle" color="gray" leftSection={<IconFilterOff size={16} />} onClick={clear}>
+              Xóa lọc
+            </Button>
+          )}
         </Group>
-      </Panel>
-      <Panel title="Danh sách tuyến và giá cước">
-        <Text size="xs" c="dimmed" mb="xs">
-          Báo giá Nháp sửa được, chuyến chưa dùng. Báo giá Đã duyệt không sửa được; đổi giá thì Sao chép thành báo giá mới có "hiệu lực từ" sau báo giá cũ rồi duyệt. Chuyến lấy báo giá đã duyệt có "hiệu lực từ" mới nhất tại ngày lập chuyến.
-        </Text>
-        <DataTable columns={columns} rows={list.data?.items ?? []} total={list.data?.total} page={page} pageSize={20} onPage={setPage} loading={list.isLoading} rowKey={(r) => r.routeId} onRowClick={(r) => void open(r.rateCardId)} minWidth={1350} />
-      </Panel>
+      }
+    >
+      <DataGrid
+        label="Danh sách tuyến và giá cước"
+        fill
+        dense
+        columns={COLUMNS}
+        rows={rows}
+        rowKey={(r) => r.routeId}
+        indexOffset={(page - 1) * pageSize}
+        frozen={1}
+        selectedKey={selected}
+        onRowClick={(r) => setSelected(r.routeId)}
+        onRowDoubleClick={(r) => void open(r.rateCardId)}
+        loading={list.isFetching}
+        error={list.isError ? errorText(list.error) : null}
+        onRetry={() => void list.refetch()}
+        empty={<EmptyState filtered={filtered} what="tuyến" onClear={clear} hint="Chưa có báo giá. Bấm Thêm báo giá trên thanh công cụ để tạo." />}
+        footer={
+          <Pager
+            page={page}
+            pageSize={pageSize}
+            total={list.data?.total ?? 0}
+            onPage={setPage}
+            pageSizes={PAGE_SIZES}
+            onPageSize={(n) => {
+              setPageSize(n);
+              setPage(1);
+            }}
+          />
+        }
+      />
       {form && <RateCardModal form={form} setForm={setForm} capacities={capacities.data ?? []} onSaved={refresh} onCopy={(id) => void open(id, true)} />}
-    </>
+    </WorkPage>
   );
 }
 
@@ -382,6 +430,7 @@ function RateCardModal({
     onError: notifyError,
   });
 
+  useToolHotkeys({ save: ro || save.isPending ? null : () => save.mutate(false) });
   const title = ro ? 'Xem báo giá (đã duyệt)' : form.id ? 'Sửa báo giá nháp' : 'Thêm báo giá';
   // Gợi ý chặng của dòng chi phí mới theo tuyến đầu tiên cho nhanh
   const firstRoute = form.routes[0];
@@ -389,6 +438,45 @@ function RateCardModal({
   return (
     // Esc trong lưới là bỏ chọn ô, đóng danh sách: không đóng cả popup (như popup có lưới của MES)
     <Modal opened onClose={() => setForm(null)} title={<Text fw={700}>{title}</Text>} size="min(1100px, 96vw)" closeOnClickOutside={false} closeOnEscape={false}>
+      <div className="modal-toolbar">
+        <Toolbar label="Thao tác với báo giá">
+          {!ro && (
+            <>
+              <ToolButton icon={IconDeviceFloppy} primary loading={save.isPending && save.variables === false} onClick={() => save.mutate(false)} shortcut="Ctrl+S">
+                Lưu nháp
+              </ToolButton>
+              <ToolButton icon={IconCircleCheck} loading={save.isPending && save.variables === true} onClick={() => save.mutate(true)} tip="Lưu rồi duyệt: chuyến lấy được giá của báo giá này">
+                Lưu và duyệt
+              </ToolButton>
+            </>
+          )}
+          {ro && form.id && (
+            <>
+              <ToolButton icon={IconCopy} onClick={() => onCopy(form.id!)} tip="Báo giá mới (Nháp) cùng tuyến, chi phí; đặt hiệu lực từ mới rồi đổi giá">
+                Sao chép thành báo giá mới
+              </ToolButton>
+              <ToolButton
+                icon={IconArrowBackUp}
+                blockedReason={form.usedTrips ? 'Đã có chuyến dùng báo giá này: không bỏ duyệt được.' : null}
+                tip="Đưa về Nháp để sửa"
+                loading={unapprove.isPending}
+                onClick={() => unapprove.mutate()}
+              >
+                Bỏ duyệt
+              </ToolButton>
+            </>
+          )}
+          {!ro && form.id && (
+            <ToolButton icon={IconTrash} tone="red" loading={remove.isPending} onClick={() => confirmDelete('báo giá nháp này', () => remove.mutate())}>
+              Xóa báo giá
+            </ToolButton>
+          )}
+          <ToolSep />
+          <ToolButton icon={IconX} onClick={() => setForm(null)}>
+            {ro ? 'Đóng' : 'Hủy'}
+          </ToolButton>
+        </Toolbar>
+      </div>
       {ro && (
         <Alert color="teal" mb="sm" py={8}>
           Đã duyệt{form.approvedBy ? ` bởi ${form.approvedBy}` : ''}
@@ -467,42 +555,6 @@ function RateCardModal({
           </div>
         </Tabs.Panel>
       </Tabs>
-      <Group justify="space-between" mt="md">
-        <Group gap="xs">
-          {!ro && form.id && (
-            <Button variant="default" color="red" leftSection={<IconTrash size={16} />} onClick={() => confirmDelete('báo giá nháp này', () => remove.mutate())} loading={remove.isPending}>
-              Xóa báo giá
-            </Button>
-          )}
-          {ro && form.id && (
-            <Tooltip label={form.usedTrips ? 'Đã có chuyến dùng báo giá này' : 'Đưa về Nháp để sửa'}>
-              <Button variant="light" color="orange" disabled={form.usedTrips > 0} loading={unapprove.isPending} onClick={() => unapprove.mutate()}>
-                Bỏ duyệt
-              </Button>
-            </Tooltip>
-          )}
-        </Group>
-        <Group gap="xs">
-          <Button variant="default" onClick={() => setForm(null)}>
-            {ro ? 'Đóng' : 'Hủy'}
-          </Button>
-          {ro && form.id && (
-            <Button leftSection={<IconCopy size={16} />} onClick={() => onCopy(form.id!)}>
-              Sao chép thành báo giá mới
-            </Button>
-          )}
-          {!ro && (
-            <>
-              <Button variant="light" loading={save.isPending && save.variables === false} onClick={() => save.mutate(false)}>
-                Lưu nháp
-              </Button>
-              <Button color="teal" leftSection={<IconCircleCheck size={16} />} loading={save.isPending && save.variables === true} onClick={() => save.mutate(true)}>
-                Lưu và duyệt
-              </Button>
-            </>
-          )}
-        </Group>
-      </Group>
     </Modal>
   );
 }

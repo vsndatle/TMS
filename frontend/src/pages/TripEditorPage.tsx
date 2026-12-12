@@ -1,5 +1,5 @@
-import { Alert, Button, Center, Group, Loader, Paper, SimpleGrid, Text, TextInput, Tooltip } from '@mantine/core';
-import { IconAlertTriangle, IconArrowLeft, IconDatabaseImport, IconDeviceFloppy, IconReceipt2, IconTrash } from '@tabler/icons-react';
+import { Alert, Center, Group, Loader, Paper, SimpleGrid, Text, TextInput, Tooltip } from '@mantine/core';
+import { IconAlertTriangle, IconDatabaseImport, IconDeviceFloppy, IconList, IconPlus, IconReceipt2, IconTrash } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -8,7 +8,9 @@ import { FieldHint } from '../components/FieldHint';
 import { PickBookingModal, type PendingLine } from '../components/PickBookingModal';
 import { SheetGrid, sheetDate, sheetDecimal, sheetReadonly, sheetText, type SheetColumn } from '../components/SheetGrid';
 import { sheetCatalog } from '../components/sheetColumns';
-import { IdSelect, OptionSelect, PageHeader, Panel, StatusBadge, confirmDelete, notifyError, notifyOk } from '../components/ui';
+import { ToolButton, ToolSep, Toolbar, useToolHotkeys } from '../components/Toolbar';
+import { WorkPage } from '../components/WorkPage';
+import { DotLabel, IdSelect, OptionSelect, Panel, StatusBadge, confirmDelete, notifyError, notifyOk } from '../components/ui';
 import { api, qs } from '../lib/api';
 import { useCatalog } from '../lib/catalogs';
 import { PRIORITY, TRIP_NEW, TRIP_STATUS, toOptions } from '../lib/constants';
@@ -299,7 +301,7 @@ export function TripEditorPage() {
       sheetReadonly<TripRow>('Số kiện', (r) => fmtNum(r.packages), (r) => r.packages, { align: 'right', minWidth: 80 }),
       sheetReadonly<TripRow>('Kg', (r) => fmtNum(r.weightKg), (r) => r.weightKg, { align: 'right', minWidth: 80 }),
       sheetReadonly<TripRow>('m³', (r) => fmtNum(r.volumeM3), (r) => r.volumeM3, { align: 'right', minWidth: 70 }),
-      sheetReadonly<TripRow>('Ưu tiên', (r) => <StatusBadge map={PRIORITY} value={r.priority} />, (r) => (r.priority ? (PRIORITY[r.priority]?.label ?? null) : null), { minWidth: 100 }),
+      sheetReadonly<TripRow>('Ưu tiên', (r) => <DotLabel map={PRIORITY} value={r.priority} />, (r) => (r.priority ? (PRIORITY[r.priority]?.label ?? null) : null), { minWidth: 100 }),
       sheetReadonly<TripRow>('Ngày mong muốn', (r) => fmtDate(r.expectedDate), (r) => fmtDate(r.expectedDate) || null, { minWidth: 110 }),
       sheetDate<TripRow>('pickupDate', 'Ngày nhận hàng', { required: true }),
       sheetDate<TripRow>('dropDate', 'Ngày hạ hàng', { required: true }),
@@ -523,6 +525,8 @@ export function TripEditorPage() {
     onError: notifyError,
   });
 
+  useToolHotkeys({ save: h && !save.isPending ? () => save.mutate() : null });
+
   if (tripId && detail.isError) {
     return (
       <Alert color="red" title="Không mở được chuyến">
@@ -552,37 +556,46 @@ export function TripEditorPage() {
   const noRate = !!activeOffers && !activeOffers.routes.length;
   const sum = (k: 'packages' | 'weightKg' | 'volumeM3') => lines.reduce((s, l) => s + (l[k] || 0), 0);
 
+  const quoteReason = !h.carrierId ? 'Chọn nhà cung cấp trước.' : !route ? 'Chọn nơi đi, nơi đến của chuyến trước.' : null;
+
   return (
-    <>
-      <PageHeader
-        title={d ? `Chuyến vận chuyển ${d.code}` : 'Thêm chuyến vận chuyển'}
-        crumb="Danh mục chức năng / Chuyến vận chuyển"
-        actions={
-          <>
-            <Button variant="default" component={Link} to="/trips" leftSection={<IconArrowLeft size={16} />}>
-              Danh sách
-            </Button>
-            {d && (
-              <Button variant="default" color="red" leftSection={<IconTrash size={16} />} onClick={() => confirmDelete(`chuyến ${d.code}`, () => remove.mutate())}>
-                Xóa
-              </Button>
-            )}
-            <Button leftSection={<IconDeviceFloppy size={16} />} loading={save.isPending} onClick={() => save.mutate()}>
-              Lưu
-            </Button>
-          </>
-        }
-      />
-      <Panel
-        title="Thông tin chuyến"
-        right={
-          <Tooltip label="Lấy báo giá đã duyệt mới nhất tại Ngày lập; giá chuyến chỉ đổi khi bấm nút này">
-            <Button size="xs" color="teal" leftSection={<IconReceipt2 size={14} />} loading={quoting} disabled={!route || !h.carrierId} onClick={() => void fetchQuote(h)}>
-              Lấy báo giá
-            </Button>
-          </Tooltip>
-        }
-      >
+    <WorkPage
+      scroll
+      title={d ? `Chuyến vận chuyển ${d.code}` : 'Thêm chuyến vận chuyển'}
+      subtitle="Chọn nhà cung cấp → nơi đi, nơi đến → tải trọng (giá cước, chi phí lấy theo báo giá đã duyệt tại ngày lập); Lấy dữ liệu để chọn các dòng yêu cầu đang chờ xác nhận; nhập chi phí phát sinh, giá dầu rồi Lưu (Ctrl+S). Tổng tiền tự tính lại khi sửa."
+      meta={d && <StatusBadge map={TRIP_STATUS} value={d.status} />}
+      toolbar={
+        <Toolbar label="Thao tác với chuyến vận chuyển" end={dirty ? <Text size="sm" c="orange.8">Có thay đổi chưa lưu</Text> : undefined}>
+          <ToolButton icon={IconList} to="/trips">
+            Danh sách
+          </ToolButton>
+          <ToolButton icon={IconPlus} tone="blue" to="/trips/new">
+            Thêm mới
+          </ToolButton>
+          <ToolSep />
+          <ToolButton icon={IconDeviceFloppy} primary loading={save.isPending} onClick={() => save.mutate()} shortcut="Ctrl+S">
+            Lưu
+          </ToolButton>
+          <ToolButton icon={IconTrash} tone="red" blockedReason={d ? null : 'Chuyến chưa lưu.'} loading={remove.isPending} onClick={() => d && confirmDelete(`chuyến ${d.code}`, () => remove.mutate())}>
+            Xóa
+          </ToolButton>
+          <ToolSep />
+          <ToolButton
+            icon={IconReceipt2}
+            blockedReason={quoteReason}
+            tip="Lấy báo giá đã duyệt mới nhất tại Ngày lập; giá chuyến chỉ đổi khi bấm nút này"
+            loading={quoting}
+            onClick={() => void fetchQuote(h)}
+          >
+            Lấy báo giá
+          </ToolButton>
+          <ToolButton icon={IconDatabaseImport} onClick={() => setPicking(true)} tip="Chọn các dòng yêu cầu book xe đang chờ xác nhận đưa vào chuyến">
+            Lấy dữ liệu
+          </ToolButton>
+        </Toolbar>
+      }
+    >
+      <Panel title="Thông tin chuyến">
         {/* Đầu phiếu như MES: lưới 8 cột thẳng hàng; hàng 1 chứng từ, hàng 2 tuyến và giá (theo thứ tự chọn nhà cung cấp → nơi đi, nơi
             đến → tải trọng), hàng 3 thực hiện, hàng 4 hóa đơn. Ô do hệ thống điền (mã, người lập, số km, giá cước) xám, chỉ đọc */}
         <div className="form-head-wrap">
@@ -669,7 +682,7 @@ export function TripEditorPage() {
         </Text>
       </Panel>
 
-      <SimpleGrid cols={{ base: 2, md: 4 }} mb="md">
+      <SimpleGrid cols={{ base: 2, md: 4 }}>
         {[
           ['Giá cước', freightPrice ?? 0],
           ['Tổng chi phí phát sinh', calc.costTotal],
@@ -687,14 +700,7 @@ export function TripEditorPage() {
         ))}
       </SimpleGrid>
 
-      <Panel
-        title={`Danh sách yêu cầu book xe (${lines.length})`}
-        right={
-          <Button size="xs" leftSection={<IconDatabaseImport size={14} />} onClick={() => setPicking(true)}>
-            Lấy dữ liệu
-          </Button>
-        }
-      >
+      <Panel title={`Danh sách yêu cầu book xe (${lines.length})`}>
         <div>
           <SheetGrid
             label="Danh sách yêu cầu book xe của chuyến"
@@ -708,7 +714,7 @@ export function TripEditorPage() {
             frozen={1}
             empty={
               <>
-                Chưa có yêu cầu. Bấm <b>Lấy dữ liệu</b> để chọn các dòng yêu cầu đang chờ xác nhận.
+                Chưa có yêu cầu. Bấm <b>Lấy dữ liệu</b> trên thanh công cụ để chọn các dòng yêu cầu đang chờ xác nhận.
               </>
             }
             footer={
@@ -763,6 +769,6 @@ export function TripEditorPage() {
       </Panel>
 
       {picking && <PickBookingModal opened onClose={() => setPicking(false)} onPick={pick} exclude={lines.map((l) => l.bookingLineId)} />}
-    </>
+    </WorkPage>
   );
 }

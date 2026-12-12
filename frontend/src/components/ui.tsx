@@ -1,4 +1,4 @@
-import { Badge, Group, Input, Pagination, Paper, Table, Text, Title } from '@mantine/core';
+import { Badge, Group, Input, Paper, Text } from '@mantine/core';
 import { modals } from '@mantine/modals';
 import { notifications } from '@mantine/notifications';
 import type { ReactNode } from 'react';
@@ -7,25 +7,10 @@ import type { GroupedOption } from '../lib/options';
 import { DateField } from './DateField';
 import { TreeSelect, type TreeSelectProps } from './TreeSelect';
 
-/** Tiêu đề trang: đường dẫn nhỏ + tên trang + nút thao tác bên phải */
-export function PageHeader({ title, crumb, actions }: { title: string; crumb?: string; actions?: ReactNode }) {
-  return (
-    <Group justify="space-between" align="flex-end" mb="md" wrap="wrap">
-      <div>
-        <Text size="xs" c="dimmed">
-          TMS / {crumb ?? title}
-        </Text>
-        <Title order={2}>{title}</Title>
-      </div>
-      {actions && <Group gap="xs">{actions}</Group>}
-    </Group>
-  );
-}
-
 /** Khung trắng có viền cho từng khối nội dung */
 export function Panel({ title, right, children, p = 'md' }: { title?: ReactNode; right?: ReactNode; children: ReactNode; p?: string }) {
   return (
-    <Paper withBorder radius="md" p={p} mb="md">
+    <Paper withBorder radius="md" p={p}>
       {(title || right) && (
         <Group justify="space-between" mb="sm" wrap="wrap">
           {title ? <Text className="panel-title">{title}</Text> : <span />}
@@ -43,6 +28,19 @@ export function StatusBadge({ map, value }: { map: Record<number, { label: strin
     <Badge color={map[value].color} variant="light" radius="sm" style={{ textTransform: 'none' }}>
       {map[value].label}
     </Badge>
+  );
+}
+
+/**
+ * Giá trị phân loại phụ (mức độ ưu tiên): chấm màu + chữ thường, không tô nhãn. Trên một dòng chỉ cột Trạng thái là nhãn màu, mắt tìm
+ * trạng thái nhanh hơn khi cả lưới không loang màu
+ */
+export function DotLabel({ map, value }: { map: Record<number, { label: string; color: string }>; value: number | null | undefined }) {
+  if (!value || !map[value]) return null;
+  return (
+    <span className="dot-label" style={{ ['--dot' as string]: `var(--mantine-color-${map[value].color}-6)` }}>
+      {map[value].label}
+    </span>
   );
 }
 
@@ -111,93 +109,6 @@ export function DateRangeInput({
         <DateField aria-label={`${label}: đến ngày`} placeholder="Đến ngày" clearable={clearable} value={to} minDate={from ?? undefined} onChange={(v) => onChange(from, v || null)} w={w} />
       </Group>
     </Input.Wrapper>
-  );
-}
-
-export interface Column<T> {
-  key: string;
-  title: ReactNode;
-  render: (row: T, index: number) => ReactNode;
-  align?: 'left' | 'right' | 'center';
-  width?: number | string;
-  minWidth?: number;
-}
-
-/** Bảng danh sách có STT, cuộn ngang, phân trang */
-export function DataTable<T>({
-  columns,
-  rows,
-  total,
-  page,
-  pageSize,
-  onPage,
-  loading,
-  rowKey,
-  footer,
-  minWidth = 900,
-  onRowClick,
-}: {
-  columns: Column<T>[];
-  rows: T[];
-  total?: number;
-  page?: number;
-  pageSize?: number;
-  onPage?: (p: number) => void;
-  loading?: boolean;
-  rowKey: (r: T) => string | number;
-  footer?: ReactNode;
-  minWidth?: number;
-  onRowClick?: (r: T) => void;
-}) {
-  const start = page && pageSize ? (page - 1) * pageSize : 0;
-  const pages = total && pageSize ? Math.max(1, Math.ceil(total / pageSize)) : 1;
-  return (
-    <>
-      <Table.ScrollContainer minWidth={minWidth} type="native">
-        <Table striped highlightOnHover withTableBorder verticalSpacing={8} className="data-table">
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th w={56}>STT</Table.Th>
-              {columns.map((c) => (
-                <Table.Th key={c.key} style={{ textAlign: c.align ?? 'left', width: c.width, minWidth: c.minWidth }}>
-                  {c.title}
-                </Table.Th>
-              ))}
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {rows.map((r, i) => (
-              <Table.Tr key={rowKey(r)} onClick={onRowClick ? () => onRowClick(r) : undefined} style={onRowClick ? { cursor: 'pointer' } : undefined}>
-                <Table.Td>{start + i + 1}</Table.Td>
-                {columns.map((c) => (
-                  <Table.Td key={c.key} style={{ textAlign: c.align ?? 'left' }}>
-                    {c.render(r, i)}
-                  </Table.Td>
-                ))}
-              </Table.Tr>
-            ))}
-            {!rows.length && (
-              <Table.Tr>
-                <Table.Td colSpan={columns.length + 1}>
-                  <Text c="dimmed" ta="center" py="md">
-                    {loading ? 'Đang tải...' : 'Không có dữ liệu'}
-                  </Text>
-                </Table.Td>
-              </Table.Tr>
-            )}
-          </Table.Tbody>
-        </Table>
-      </Table.ScrollContainer>
-      {(total !== undefined || footer) && (
-        <Group justify="space-between" mt="sm" wrap="wrap">
-          <Text size="sm" c="dimmed">
-            {total !== undefined ? (total ? `Hiển thị ${start + 1} – ${start + rows.length} của ${total} dòng` : '0 dòng') : null}
-          </Text>
-          {footer}
-          {onPage && pages > 1 && <Pagination size="sm" total={pages} value={page} onChange={onPage} />}
-        </Group>
-      )}
-    </>
   );
 }
 

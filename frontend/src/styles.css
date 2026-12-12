@@ -3,42 +3,6 @@ body {
   color: #17212e;
 }
 
-.app-header {
-  background: linear-gradient(90deg, #075db6, #0869ce);
-  color: #fff;
-  border-bottom: none;
-}
-.user-button {
-  color: #fff;
-  padding: 4px 8px;
-  border-radius: 8px;
-}
-.user-button:hover {
-  background: rgba(255, 255, 255, 0.12);
-}
-@media (max-width: 600px) {
-  .user-text {
-    display: none;
-  }
-}
-
-.app-main {
-  background: #f3f6fa;
-}
-
-.nav-group {
-  color: #64748b;
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.8px;
-  margin: 16px 12px 6px;
-}
-.nav-link {
-  border-radius: 6px;
-  margin-bottom: 2px;
-}
-
 .panel-title {
   color: #14599a;
   font-weight: 700;
@@ -46,15 +10,6 @@ body {
   border-left: 4px solid #0869ce;
   padding-left: 8px;
   line-height: 1.2;
-}
-
-.data-table thead th {
-  background: #eaf2fc;
-  font-size: 12px;
-  white-space: nowrap;
-}
-.data-table td {
-  font-size: 13px;
 }
 
 /* Báo cáo vận chuyển: bảng ma trận đơn vị × tháng */
@@ -65,14 +20,18 @@ body {
 }
 .report-grid th,
 .report-grid td {
-  border: 1px solid #dce6ef;
+  border: 1px solid var(--app-line);
   padding: 7px 8px;
-  font-size: 12px;
+  font-size: 13px;
   text-align: center;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .report-grid th {
-  background: #dcecfb;
+  background: var(--app-head);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--app-ink);
 }
 .report-grid td.name {
   text-align: left;
@@ -84,19 +43,11 @@ body {
   text-align: right;
 }
 .report-grid tr.total td {
-  background: #eaf2fc;
+  background: var(--app-section);
   font-weight: 700;
 }
 
-.report-head {
-  background: #0869ce;
-  color: #fff;
-  padding: 12px 16px;
-  border-radius: 6px;
-  margin-bottom: 12px;
-}
-
 .login-bg {
-  background: radial-gradient(circle at 20% 20%, #dcecfb, #f3f6fa 60%);
+  background: #f3f6fa;
 }
 

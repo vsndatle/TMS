@@ -1,10 +1,17 @@
-import { ActionIcon, Badge, Button, Group, Modal, SegmentedControl, Stack, Switch, TextInput, Tooltip } from '@mantine/core';
-import { IconEdit, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
+import { Badge, Button, Group, Modal, SegmentedControl, Stack, Switch, TextInput } from '@mantine/core';
+import { IconEdit, IconFilterOff, IconPlus, IconRefresh, IconSearch, IconTrash } from '@tabler/icons-react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
-import { DataTable, PageHeader, Panel, confirmDelete, notifyError, notifyOk, type Column } from '../components/ui';
+import { useEffect, useMemo, useState } from 'react';
+import { PICK_ROW } from '../components/ActionButton';
+import { DataGrid, type Column } from '../components/DataGrid';
+import { EmptyState } from '../components/EmptyState';
+import { PAGE_SIZES, Pager } from '../components/Pager';
+import { ToolButton, ToolSep, Toolbar } from '../components/Toolbar';
+import { WorkPage } from '../components/WorkPage';
+import { confirmDelete, notifyError, notifyOk } from '../components/ui';
 import { api, qs, type Paged } from '../lib/api';
 import { catalogKey, type CatalogItem, type CatalogKind } from '../lib/catalogs';
+import { errorText } from '../lib/format';
 
 interface KindInfo {
   title: string;
@@ -43,6 +50,8 @@ interface Form {
 }
 const EMPTY: Form = { id: null, code: '', name: '', taxCode: '', isActive: true };
 
+const toForm = (r: CatalogItem): Form => ({ id: r.id, code: r.code, name: r.name, taxCode: r.taxCode ?? '', isActive: r.isActive });
+
 export function CatalogPage({ kind }: { kind: CatalogKind }) {
   const info = INFO[kind];
   const qc = useQueryClient();
@@ -50,6 +59,8 @@ export function CatalogPage({ kind }: { kind: CatalogKind }) {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
+  const [selected, setSelected] = useState<number | null>(null);
   const [form, setForm] = useState<Form | null>(null);
 
   // Đổi danh mục (cùng component) thì xóa bộ lọc
@@ -58,14 +69,17 @@ export function CatalogPage({ kind }: { kind: CatalogKind }) {
     setSearch('');
     setStatus('all');
     setPage(1);
+    setSelected(null);
     setForm(null);
   }, [kind]);
 
   const list = useQuery({
-    queryKey: ['catalog', kind, search, status, page],
-    queryFn: () => api<Paged<CatalogItem>>(`/catalogs/${kind}${qs({ q: search, status: status === 'all' ? '' : status, page, pageSize: 20 })}`),
+    queryKey: ['catalog', kind, search, status, page, pageSize],
+    queryFn: () => api<Paged<CatalogItem>>(`/catalogs/${kind}${qs({ q: search, status: status === 'all' ? '' : status, page, pageSize })}`),
     placeholderData: keepPreviousData,
   });
+  const rows = list.data?.items ?? [];
+  const sel = rows.find((r) => r.id === selected) ?? null;
 
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ['catalog', kind] });
@@ -89,82 +103,76 @@ export function CatalogPage({ kind }: { kind: CatalogKind }) {
     mutationFn: (id: number) => api(`/catalogs/${kind}/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
       notifyOk('Đã xóa.');
+      setSelected(null);
       refresh();
     },
     onError: notifyError,
   });
 
-  const columns: Column<CatalogItem>[] = [
-    { key: 'code', title: info.codeLabel, render: (r) => r.code, width: 160 },
-    { key: 'name', title: info.nameLabel, render: (r) => r.name, minWidth: 260 },
-    ...(info.taxCode ? [{ key: 'tax', title: 'Mã số thuế', render: (r: CatalogItem) => r.taxCode ?? '', width: 160 }] : []),
-    ...(info.source ? [{ key: 'src', title: 'Nguồn', render: (r: CatalogItem) => (r.source === 'MANUAL' ? 'Nhập tay' : (r.source ?? '')), width: 110 }] : []),
-    {
-      key: 'active',
-      title: 'Trạng thái',
-      width: 130,
-      render: (r) => (
-        <Badge variant="light" color={r.isActive ? 'teal' : 'gray'} style={{ textTransform: 'none' }}>
-          {r.isActive ? 'Đang dùng' : 'Ngừng dùng'}
-        </Badge>
-      ),
-    },
-    {
-      key: 'act',
-      title: '',
-      width: 90,
-      align: 'right',
-      render: (r) => (
-        <Group gap={4} justify="flex-end" wrap="nowrap">
-          <Tooltip label="Sửa">
-            <ActionIcon variant="subtle" onClick={() => setForm({ id: r.id, code: r.code, name: r.name, taxCode: r.taxCode ?? '', isActive: r.isActive })}>
-              <IconEdit size={18} />
-            </ActionIcon>
-          </Tooltip>
-          <Tooltip label="Xóa">
-            <ActionIcon variant="subtle" color="red" onClick={() => confirmDelete(`${info.label} "${r.name}"`, () => remove.mutate(r.id))}>
-              <IconTrash size={18} />
-            </ActionIcon>
-          </Tooltip>
-        </Group>
-      ),
-    },
-  ];
+  const columns = useMemo<Column<CatalogItem>[]>(
+    () => [
+      { key: 'code', title: info.codeLabel, format: 'code' },
+      { key: 'name', title: info.nameLabel, maxWidth: 420 },
+      ...(info.taxCode ? [{ key: 'taxCode', title: 'Mã số thuế' }] : []),
+      ...(info.source ? [{ key: 'source', title: 'Nguồn', render: (r: CatalogItem) => (r.source === 'MANUAL' ? 'Nhập tay' : (r.source ?? '')) }] : []),
+      {
+        key: 'isActive',
+        title: 'Trạng thái',
+        render: (r) => (
+          <Badge variant="light" color={r.isActive ? 'teal' : 'gray'} style={{ textTransform: 'none' }}>
+            {r.isActive ? 'Đang dùng' : 'Ngừng dùng'}
+          </Badge>
+        ),
+      },
+    ],
+    [info],
+  );
 
-  const data = list.data;
+  const applySearch = () => {
+    setSearch(q);
+    setPage(1);
+  };
+  const filtered = search !== '' || status !== 'all';
+  const clear = () => {
+    setQ('');
+    setSearch('');
+    setStatus('all');
+    setPage(1);
+  };
+
   return (
-    <>
-      <PageHeader
-        title={info.title}
-        crumb={`Danh mục master data / ${info.title}`}
-        actions={
-          <Button leftSection={<IconPlus size={16} />} onClick={() => setForm(EMPTY)}>
+    <WorkPage
+      title={info.title}
+      subtitle={`Danh mục ${info.label}. Bấm một dòng để chọn rồi dùng thanh công cụ; bấm đúp (hoặc Enter) để sửa.${info.autoCode ? ' Mã do hệ thống tự sinh.' : ''}`}
+      toolbar={
+        <Toolbar label={`Thao tác với ${info.label}`}>
+          <ToolButton icon={IconPlus} tone="blue" onClick={() => setForm(EMPTY)}>
             Thêm mới
-          </Button>
-        }
-      />
-      <Panel>
-        <Group mb="sm" wrap="wrap">
+          </ToolButton>
+          <ToolButton icon={IconEdit} blockedReason={sel ? null : PICK_ROW} onClick={() => sel && setForm(toForm(sel))}>
+            Sửa
+          </ToolButton>
+          <ToolButton icon={IconTrash} tone="red" blockedReason={sel ? null : PICK_ROW} loading={remove.isPending} onClick={() => sel && confirmDelete(`${info.label} "${sel.name}"`, () => remove.mutate(sel.id))}>
+            Xóa
+          </ToolButton>
+          <ToolSep />
+          <ToolButton icon={IconRefresh} loading={list.isFetching && !list.isLoading} onClick={() => void list.refetch()}>
+            Làm mới
+          </ToolButton>
+        </Toolbar>
+      }
+      filters={
+        <Group align="flex-end" gap="sm" wrap="wrap">
           <TextInput
-            placeholder={`Tìm theo mã, tên${info.taxCode ? ', mã số thuế' : ''}`}
+            label="Tìm kiếm"
+            placeholder={`Mã, tên${info.taxCode ? ', mã số thuế' : ''}`}
             leftSection={<IconSearch size={16} />}
             value={q}
             onChange={(e) => setQ(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                setSearch(q);
-                setPage(1);
-              }
-            }}
-            w={320}
+            onKeyDown={(e) => e.key === 'Enter' && applySearch()}
+            w={300}
           />
-          <Button
-            variant="light"
-            onClick={() => {
-              setSearch(q);
-              setPage(1);
-            }}
-          >
+          <Button leftSection={<IconSearch size={16} />} onClick={applySearch}>
             Tìm kiếm
           </Button>
           <SegmentedControl
@@ -179,9 +187,44 @@ export function CatalogPage({ kind }: { kind: CatalogKind }) {
               { value: 'inactive', label: 'Ngừng dùng' },
             ]}
           />
+          {filtered && (
+            <Button variant="subtle" color="gray" leftSection={<IconFilterOff size={16} />} onClick={clear}>
+              Xóa lọc
+            </Button>
+          )}
         </Group>
-        <DataTable columns={columns} rows={data?.items ?? []} total={data?.total} page={page} pageSize={20} onPage={setPage} loading={list.isLoading} rowKey={(r) => r.id} minWidth={700} />
-      </Panel>
+      }
+    >
+      <DataGrid
+        label={`Danh sách ${info.label}`}
+        widthKey={`catalog-${kind}`}
+        fill
+        dense
+        columns={columns}
+        rows={rows}
+        rowKey={(r) => r.id}
+        indexOffset={(page - 1) * pageSize}
+        selectedKey={selected}
+        onRowClick={(r) => setSelected(r.id)}
+        onRowDoubleClick={(r) => setForm(toForm(r))}
+        loading={list.isFetching}
+        error={list.isError ? errorText(list.error) : null}
+        onRetry={() => void list.refetch()}
+        empty={<EmptyState filtered={filtered} what={info.label} onClear={clear} hint={`Chưa có ${info.label}. Bấm Thêm mới trên thanh công cụ để tạo.`} />}
+        footer={
+          <Pager
+            page={page}
+            pageSize={pageSize}
+            total={list.data?.total ?? 0}
+            onPage={setPage}
+            pageSizes={PAGE_SIZES}
+            onPageSize={(n) => {
+              setPageSize(n);
+              setPage(1);
+            }}
+          />
+        }
+      />
 
       <Modal opened={!!form} onClose={() => setForm(null)} title={form?.id ? `Sửa ${info.label}` : `Thêm ${info.label}`} centered>
         {form && (
@@ -215,6 +258,6 @@ export function CatalogPage({ kind }: { kind: CatalogKind }) {
           </form>
         )}
       </Modal>
-    </>
+    </WorkPage>
   );
 }

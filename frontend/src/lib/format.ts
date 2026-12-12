@@ -8,6 +8,14 @@ export const fmtNum = (v: unknown) => (typeof v === 'number' && Number.isFinite(
 export const fmtPercent = (v: number | null | undefined) => (v === null || v === undefined ? '' : `${(v * 100).toLocaleString('vi-VN', { maximumFractionDigits: 2 })}%`);
 /** 'YYYY-MM-DD' → 'DD/MM/YYYY' */
 export const fmtDate = (v: string | null | undefined) => (v ? `${v.slice(8, 10)}/${v.slice(5, 7)}/${v.slice(0, 4)}` : '');
+/** Ngày giờ (ISO) → dd/mm/yyyy hh:mm theo giờ máy */
+export const fmtDateTime = (v: string | null | undefined) => {
+  if (!v) return '';
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return v;
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
 
 export function todayStr(d = new Date()) {
   const p = (n: number) => String(n).padStart(2, '0');

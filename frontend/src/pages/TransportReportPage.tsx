@@ -1,8 +1,10 @@
-import { Button, Group, ScrollArea, Text } from '@mantine/core';
-import { IconFileSpreadsheet, IconSearch } from '@tabler/icons-react';
+import { Button, Group, Text } from '@mantine/core';
+import { IconFileSpreadsheet, IconRefresh, IconSearch } from '@tabler/icons-react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { DateRangeInput, IdSelect, PageHeader, Panel, notifyError } from '../components/ui';
+import { ToolButton, ToolSep, Toolbar } from '../components/Toolbar';
+import { WorkPage } from '../components/WorkPage';
+import { DateRangeInput, IdSelect, notifyError } from '../components/ui';
 import { api, download, qs } from '../lib/api';
 import { useCatalog } from '../lib/catalogs';
 import { fmtDate, fmtMoney } from '../lib/format';
@@ -48,19 +50,23 @@ export function TransportReportPage() {
   };
 
   return (
-    <>
-      <PageHeader
-        title="Báo cáo vận chuyển"
-        crumb="Báo cáo / Báo cáo vận chuyển"
-        actions={
-          <Button color="teal" leftSection={<IconFileSpreadsheet size={16} />} loading={exporting} onClick={() => void exportXlsx()}>
+    <WorkPage
+      title="Báo cáo vận chuyển"
+      subtitle='Số chuyến/lô: số chuyến (theo ngày lập) có hàng của đơn vị; dòng Tổng cộng đếm mỗi chuyến một lần. Chi phí: phần tiền chuyến phân bổ về đơn vị (giá cước + chi phí phát sinh chia theo m³, cộng thành tiền tăng cước). Dòng không chọn đơn vị hạch toán gom vào "Chưa xác định".'
+      toolbar={
+        <Toolbar label="Thao tác với báo cáo">
+          <ToolButton icon={IconFileSpreadsheet} loading={exporting} onClick={() => void exportXlsx()}>
             Xuất Excel
-          </Button>
-        }
-      />
-      <Panel title="Điều kiện lọc">
-        <Group align="flex-end" wrap="wrap">
-          <DateRangeInput label="Ngày lập chuyến" from={f.from} to={f.to} onChange={(from, to) => setF({ ...f, from, to })} clearable={false} />
+          </ToolButton>
+          <ToolSep />
+          <ToolButton icon={IconRefresh} loading={q.isFetching && !q.isLoading} onClick={() => void q.refetch()}>
+            Làm mới
+          </ToolButton>
+        </Toolbar>
+      }
+      filters={
+        <Group align="flex-end" gap="sm" wrap="wrap">
+          <DateRangeInput label="Ngày lập chuyến" from={f.from} to={f.to} onChange={(from, to) => setF({ ...f, from, to })} clearable={false} w={125} />
           <IdSelect label="Đơn vị hạch toán" data={units.options()} value={f.unitId} onChange={(v) => setF({ ...f, unitId: v })} w={260} />
           <Button
             leftSection={<IconSearch size={16} />}
@@ -73,21 +79,18 @@ export function TransportReportPage() {
             Xem báo cáo
           </Button>
         </Group>
-      </Panel>
-      <Panel>
-        <div className="report-head">
-          <Text fw={700} fz={18} ta="center">
-            BÁO CÁO VẬN CHUYỂN
-          </Text>
-          {r && (
-            <Text size="sm" ta="center">
-              Từ ngày {fmtDate(r.from)} đến ngày {fmtDate(r.to)}
-            </Text>
-          )}
-        </div>
+      }
+    >
+      <div className="report-box">
+        {/* Tiêu đề màn đã là "Báo cáo vận chuyển": trong khung chỉ ghi kỳ báo cáo đang xem */}
+        {r && (
+          <div className="report-period">
+            Kỳ báo cáo: từ ngày <b>{fmtDate(r.from)}</b> đến ngày <b>{fmtDate(r.to)}</b>
+          </div>
+        )}
         {q.isError && <Text c="red">{(q.error as Error).message}</Text>}
         {r && (
-          <ScrollArea type="auto" offsetScrollbars>
+          <div className="report-scroll">
             <table className="report-grid">
               <thead>
                 <tr>
@@ -155,12 +158,9 @@ export function TransportReportPage() {
                 </tr>
               </tbody>
             </table>
-          </ScrollArea>
+          </div>
         )}
-        <Text size="xs" c="dimmed" mt="sm">
-          Số chuyến/lô: số chuyến (theo ngày lập) có hàng của đơn vị; dòng Tổng cộng đếm mỗi chuyến một lần. Chi phí: phần tiền chuyến phân bổ về đơn vị (giá cước + chi phí phát sinh chia theo m³, cộng thành tiền tăng cước). Dòng không chọn đơn vị hạch toán gom vào "Chưa xác định".
-        </Text>
-      </Panel>
-    </>
+      </div>
+    </WorkPage>
   );
 }
