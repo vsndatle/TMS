@@ -89,7 +89,7 @@ Script `install-linux.sh`:
 
 Chạy lại script an toàn: giá trị đã có trong `.env` giữ nguyên. Cần sửa giá trị khác (ví dụ `DB_INSTANCE`, `HOST`, `COOKIE_SECURE`) thì `nano /opt/tms/run/shared/.env`.
 
-`deploy.cjs` hỏi "Đã sao lưu database TMS chưa?" (máy mới trả lời `y`), rồi:
+`deploy.cjs` không hỏi thêm (câu hỏi sao lưu trong script đã tắt), rồi:
 
 1. lấy commit mới (`git fetch` + `merge --ff-only`), xuất ra `/opt/tms/run/releases/<thời điểm>`;
 2. `npm ci --include=dev`, `npm run build` (backend + frontend);
@@ -167,7 +167,7 @@ node deploy/deploy.cjs --root /opt/tms/run --sync-env   # đã sửa shared/.env
 
 Có thể gọi qua npm: `npm run deploy -- --root /opt/tms/run`. Xem mọi tùy chọn: `node deploy/deploy.cjs --help`.
 
-- Bản mới có migration: sao lưu database trước (script hỏi lại). Migration chỉ thêm, không sửa file `.sql` đã chạy; muốn đổi cấu trúc thì thêm file số kế tiếp (ví dụ `0003_...sql`).
+- Bản mới có migration: sao lưu database **trước khi chạy lệnh** (script không hỏi lại). Xem trước: `git fetch` rồi `git diff --name-only HEAD origin/main -- backend/migrations` trong `/opt/tms/src`. Migration chỉ thêm, không sửa file `.sql` đã chạy; muốn đổi cấu trúc thì thêm file số kế tiếp (ví dụ `0004_...sql`).
 - `--rollback` không đảo ngược migration: migration phải tương thích ngược với bản trước (thêm cột cho phép NULL, không xóa cột đang dùng).
 
 ## Máy chủ Windows

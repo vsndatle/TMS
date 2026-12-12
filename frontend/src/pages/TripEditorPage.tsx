@@ -1,17 +1,21 @@
-import { ActionIcon, Alert, Badge, Button, Center, Grid, Group, Loader, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Text, TextInput, Textarea, Tooltip } from '@mantine/core';
-import { DateInput } from '@mantine/dates';
-import { IconAlertTriangle, IconArrowDown, IconArrowLeft, IconDatabaseImport, IconDeviceFloppy, IconPlus, IconReceipt2, IconTrash } from '@tabler/icons-react';
+import { Alert, Button, Center, Group, Loader, Paper, SimpleGrid, Text, TextInput, Tooltip } from '@mantine/core';
+import { IconAlertTriangle, IconArrowLeft, IconDatabaseImport, IconDeviceFloppy, IconReceipt2, IconTrash } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { DateField } from '../components/DateField';
+import { FieldHint } from '../components/FieldHint';
 import { PickBookingModal, type PendingLine } from '../components/PickBookingModal';
-import { IdSelect, PageHeader, Panel, StatusBadge, confirmDelete, notifyError, notifyOk } from '../components/ui';
+import { SheetGrid, sheetDate, sheetDecimal, sheetReadonly, sheetText, type SheetColumn } from '../components/SheetGrid';
+import { sheetCatalog } from '../components/sheetColumns';
+import { IdSelect, OptionSelect, PageHeader, Panel, StatusBadge, confirmDelete, notifyError, notifyOk } from '../components/ui';
 import { api, qs } from '../lib/api';
 import { useCatalog } from '../lib/catalogs';
 import { PRIORITY, TRIP_NEW, TRIP_STATUS, toOptions } from '../lib/constants';
-import { fmtDate, fmtMoney, fmtNum, fmtPercent, toNum, todayStr } from '../lib/format';
+import { fmtDate, fmtMoney, fmtNum, fmtPercent, todayStr } from '../lib/format';
+import { useLeaveGuard } from '../lib/leaveGuard';
 import { useSession } from '../lib/session';
-import { calcTrip, costAmount } from '../lib/tripCalc';
+import { calcTrip, costAmount, type CalcBookingResult } from '../lib/tripCalc';
 
 /** Dòng yêu cầu trong chuyến: thông tin lấy từ yêu cầu (chỉ đọc) + phần điều phối nhập */
 interface TripLine extends Omit<PendingLine, 'note' | 'draftTrips'> {
@@ -19,19 +23,21 @@ interface TripLine extends Omit<PendingLine, 'note' | 'draftTrips'> {
   confirmedTripCode?: string | null;
   pickupDate: string | null;
   dropDate: string | null;
-  dailyFuelPrice: number | string;
-  quotedFuelPrice: number | string;
-  fuelLiters: number | string;
+  dailyFuelPrice: number | null;
+  quotedFuelPrice: number | null;
+  fuelLiters: number | null;
   accountingUnitId: number | null;
 }
+/** Dòng của lưới yêu cầu: kèm số tính ra của dòng (định mức, biên độ, chi phí phân bổ) để ô chỉ xem vẽ lại theo dữ liệu mới nhất */
+type TripRow = TripLine & { calc?: CalcBookingResult };
 interface CostLine {
   key: number;
   fromLocationId: number | null;
   toLocationId: number | null;
   stopLocationId: number | null;
   costTypeId: number | null;
-  price: number | string;
-  quantity: number | string;
+  price: number | null;
+  quantity: number | null;
   pickupDate: string | null;
   dropDate: string | null;
   note: string;
@@ -78,7 +84,7 @@ interface TripDetail {
   invoiceCompanyId: number | null;
   note: string | null;
   version: number;
-  bookings: (Omit<TripLine, 'dailyFuelPrice' | 'quotedFuelPrice' | 'fuelLiters'> & { dailyFuelPrice: number | null; quotedFuelPrice: number | null; fuelLiters: number | null })[];
+  bookings: TripLine[];
   costs: (Omit<CostLine, 'key' | 'note' | 'price' | 'quantity'> & { note: string | null; price: number; quantity: number })[];
 }
 /** Tuyến trong báo giá của nhà cung cấp tại ngày lập (GET /rate-cards/carrier-routes) */
@@ -125,13 +131,15 @@ const blankCost = (h: Header, from: number | null, to: number | null): CostLine 
   toLocationId: to,
   stopLocationId: null,
   costTypeId: null,
-  price: '',
+  price: null,
   quantity: 1,
   pickupDate: h.pickupDate,
   dropDate: h.dropDate,
   note: '',
   isManual: true,
 });
+
+const amountOf = (c: CostLine) => costAmount(c.price ?? 0, c.quantity ?? 0);
 
 export function TripEditorPage() {
   const { id } = useParams();
@@ -148,7 +156,7 @@ export function TripEditorPage() {
   const detail = useQuery({ queryKey: ['trip', tripId], queryFn: () => api<TripDetail>(`/trips/${tripId}`), enabled: !!tripId });
   const d = detail.data;
   const today = todayStr();
-  const [h, setH] = useState<Header | null>(
+  const [h, setHState] = useState<Header | null>(
     tripId
       ? null
       : {
@@ -168,12 +176,27 @@ export function TripEditorPage() {
           note: '',
         },
   );
-  const [lines, setLines] = useState<TripLine[]>([]);
-  const [costs, setCosts] = useState<CostLine[]>([]);
+  const [lines, setLinesState] = useState<TripLine[]>([]);
+  const [costs, setCostsState] = useState<CostLine[]>([]);
   const [picking, setPicking] = useState(false);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [offers, setOffers] = useState<Offers | null>(null);
   const [quoting, setQuoting] = useState(false);
+  // Đã sửa từ lúc mở hoặc lưu gần nhất: tải lại trang, đóng tab thì hỏi lại (như MES)
+  const [dirty, setDirty] = useState(false);
+  useLeaveGuard(dirty);
+  const setH: typeof setHState = (v) => {
+    setHState(v);
+    setDirty(true);
+  };
+  const setLines: typeof setLinesState = (v) => {
+    setLinesState(v);
+    setDirty(true);
+  };
+  const setCosts: typeof setCostsState = (v) => {
+    setCostsState(v);
+    setDirty(true);
+  };
 
   useEffect(() => {
     if (!d) return;
@@ -193,7 +216,7 @@ export function TripEditorPage() {
           }
         : null,
     );
-    setH({
+    setHState({
       tripDate: d.tripDate,
       status: d.status,
       carrierId: d.carrierId,
@@ -209,8 +232,9 @@ export function TripEditorPage() {
       invoiceCompanyId: d.invoiceCompanyId,
       note: d.note ?? '',
     });
-    setLines(d.bookings.map((b) => ({ ...b, dailyFuelPrice: b.dailyFuelPrice ?? '', quotedFuelPrice: b.quotedFuelPrice ?? '', fuelLiters: b.fuelLiters ?? '' })));
-    setCosts(d.costs.map((c) => ({ ...c, key: seq++, note: c.note ?? '' })));
+    setLinesState(d.bookings);
+    setCostsState(d.costs.map((c) => ({ ...c, key: seq++, note: c.note ?? '' })));
+    setDirty(false);
   }, [d]);
 
   const routeOf = (x: Header | null) => (x?.fromLocationId && x.toLocationId ? { fromId: x.fromLocationId, toId: x.toLocationId } : null);
@@ -241,10 +265,74 @@ export function TripEditorPage() {
     () =>
       calcTrip(
         freightPrice ?? 0,
-        lines.map((l) => ({ volumeM3: l.volumeM3, weightKg: l.weightKg, dailyFuelPrice: toNum(l.dailyFuelPrice), quotedFuelPrice: toNum(l.quotedFuelPrice), fuelLiters: toNum(l.fuelLiters) })),
-        costs.map((c) => costAmount(toNum(c.price) ?? 0, toNum(c.quantity) ?? 0)),
+        lines.map((l) => ({ volumeM3: l.volumeM3, weightKg: l.weightKg, dailyFuelPrice: l.dailyFuelPrice, quotedFuelPrice: l.quotedFuelPrice, fuelLiters: l.fuelLiters })),
+        costs.map(amountOf),
       ),
     [freightPrice, lines, costs],
+  );
+  // Dòng mới mỗi lần số tính đổi (giá cước, chi phí đổi ở lưới khác): lưới vẽ lại ô chi phí phân bổ của mọi dòng
+  const rows = useMemo<TripRow[]>(() => lines.map((l, i) => ({ ...l, calc: calc.bookings[i] })), [lines, calc]);
+
+  // Cột của hai lưới chỉ dựng lại khi danh mục tải xong, không theo từng phím gõ (lưới xử lý lại cả lưới khi cột đổi)
+  const lineColumns = useMemo<SheetColumn<TripRow>[]>(
+    () => [
+      sheetReadonly<TripRow>(
+        'Mã yêu cầu',
+        (r) => (
+          <Group gap={4} wrap="nowrap">
+            <Text component={Link} to={`/bookings/${r.bookingId}`} size="sm" c="blue">
+              {r.bookingCode}
+            </Text>
+            {r.confirmedTripCode && (
+              <Tooltip label={`Dòng đã xác nhận booking ở chuyến ${r.confirmedTripCode}: gỡ khỏi chuyến này trước khi chuyển Đang booking`}>
+                <IconAlertTriangle size={16} color="var(--mantine-color-orange-7)" aria-label={`Đã xác nhận ở chuyến ${r.confirmedTripCode}`} />
+              </Tooltip>
+            )}
+          </Group>
+        ),
+        (r) => r.bookingCode,
+        { minWidth: 120, className: (r) => (r.confirmedTripCode ? 'sheet-warn' : undefined) },
+      ),
+      sheetReadonly<TripRow>('Người yêu cầu', (r) => r.requesterName, (r) => r.requesterName, { minWidth: 130 }),
+      sheetReadonly<TripRow>('Khách hàng', (r) => r.customerName, (r) => r.customerName, { minWidth: 160 }),
+      sheetReadonly<TripRow>('Tuyến của dòng', (r) => `${r.fromName} → ${r.toName}`, (r) => `${r.fromName} → ${r.toName}`, { minWidth: 180 }),
+      sheetReadonly<TripRow>('Số kiện', (r) => fmtNum(r.packages), (r) => r.packages, { align: 'right', minWidth: 80 }),
+      sheetReadonly<TripRow>('Kg', (r) => fmtNum(r.weightKg), (r) => r.weightKg, { align: 'right', minWidth: 80 }),
+      sheetReadonly<TripRow>('m³', (r) => fmtNum(r.volumeM3), (r) => r.volumeM3, { align: 'right', minWidth: 70 }),
+      sheetReadonly<TripRow>('Ưu tiên', (r) => <StatusBadge map={PRIORITY} value={r.priority} />, (r) => (r.priority ? (PRIORITY[r.priority]?.label ?? null) : null), { minWidth: 100 }),
+      sheetReadonly<TripRow>('Ngày mong muốn', (r) => fmtDate(r.expectedDate), (r) => fmtDate(r.expectedDate) || null, { minWidth: 110 }),
+      sheetDate<TripRow>('pickupDate', 'Ngày nhận hàng', { required: true }),
+      sheetDate<TripRow>('dropDate', 'Ngày hạ hàng', { required: true }),
+      sheetDecimal<TripRow>('dailyFuelPrice', 'Giá dầu theo ngày', { decimals: 2, minWidth: 120 }),
+      sheetDecimal<TripRow>('quotedFuelPrice', 'Dầu báo giá', { decimals: 2, minWidth: 110 }),
+      sheetDecimal<TripRow>('fuelLiters', 'Số lít tiêu hao', { decimals: 3, minWidth: 110 }),
+      sheetReadonly<TripRow>('Định mức báo giá theo tuyến', (r) => fmtMoney(r.calc?.routeQuota), (r) => r.calc?.routeQuota ?? null, { align: 'right', minWidth: 130 }),
+      sheetReadonly<TripRow>('% biên độ tăng', (r) => fmtPercent(r.calc?.increaseRate), (r) => fmtPercent(r.calc?.increaseRate) || null, { align: 'right', minWidth: 100 }),
+      sheetReadonly<TripRow>('Thành tiền tăng cộng cước', (r) => fmtMoney(r.calc?.surchargeAmount), (r) => r.calc?.surchargeAmount ?? null, { align: 'right', minWidth: 130 }),
+      sheetCatalog<TripRow>('accountingUnitId', 'Đơn vị hạch toán', units, { minWidth: 190 }),
+      sheetReadonly<TripRow>('Chi phí phân bổ', (r) => fmtMoney(r.calc?.allocatedAmount), (r) => r.calc?.allocatedAmount ?? null, {
+        align: 'right',
+        minWidth: 130,
+        className: () => 'sheet-strong',
+      }),
+    ],
+    [units],
+  );
+  const costColumns = useMemo<SheetColumn<CostLine>[]>(
+    () => [
+      sheetCatalog<CostLine>('fromLocationId', 'Nơi đi', locations, { required: true }),
+      sheetCatalog<CostLine>('toLocationId', 'Nơi đến', locations, { required: true }),
+      sheetCatalog<CostLine>('stopLocationId', 'Địa điểm dừng', locations),
+      sheetCatalog<CostLine>('costTypeId', 'Loại chi phí', costTypes, { required: true, minWidth: 180 }),
+      sheetDecimal<CostLine>('price', 'Giá', { decimals: 2, required: true, minWidth: 120 }),
+      sheetDecimal<CostLine>('quantity', 'Số lượng', { decimals: 3, required: true, minWidth: 90, error: (c) => c.quantity !== null && c.quantity <= 0 }),
+      sheetReadonly<CostLine>('Thành tiền', (c) => fmtMoney(amountOf(c)), (c) => amountOf(c), { align: 'right', minWidth: 120 }),
+      sheetDate<CostLine>('pickupDate', 'Ngày nhận'),
+      sheetDate<CostLine>('dropDate', 'Ngày hạ'),
+      sheetText<CostLine>('note', 'Ghi chú', { minWidth: 180 }),
+      sheetReadonly<CostLine>('Nguồn', (c) => (c.isManual ? 'Nhập tay' : 'Báo giá'), (c) => (c.isManual ? 'Nhập tay' : 'Báo giá'), { minWidth: 90 }),
+    ],
+    [locations, costTypes],
   );
 
   /** Bước 3: tra báo giá đã duyệt mới nhất tại Ngày lập cho từng tải trọng của tuyến (không đổi giá chuyến) */
@@ -352,22 +440,14 @@ export function TripEditorPage() {
         ...p,
         pickupDate: h.pickupDate ?? p.readyDate,
         dropDate: h.dropDate ?? p.expectedDate,
-        dailyFuelPrice: old[0]?.dailyFuelPrice ?? '',
-        quotedFuelPrice: old[0]?.quotedFuelPrice ?? '',
-        fuelLiters: '',
+        dailyFuelPrice: old[0]?.dailyFuelPrice ?? null,
+        quotedFuelPrice: old[0]?.quotedFuelPrice ?? null,
+        fuelLiters: null,
         accountingUnitId: null,
       })),
     ]);
     setPicking(false);
   };
-
-  const setLine = (lineId: number, patch: Partial<TripLine>) => setLines(lines.map((l) => (l.bookingLineId === lineId ? { ...l, ...patch } : l)));
-  const fillDown = (k: 'dailyFuelPrice' | 'quotedFuelPrice' | 'fuelLiters' | 'accountingUnitId' | 'pickupDate' | 'dropDate') => {
-    if (!lines.length) return;
-    const v = lines[0][k];
-    setLines(lines.map((l) => ({ ...l, [k]: v })));
-  };
-  const setCost = (key: number, patch: Partial<CostLine>) => setCosts(costs.map((c) => (c.key === key ? { ...c, ...patch } : c)));
 
   /** Đổi ngày nhận/hạ của chuyến: dòng đang theo ngày cũ (hoặc trống) đi theo ngày mới */
   const setHeaderDate = (k: 'pickupDate' | 'dropDate', v: string | null) => {
@@ -388,28 +468,27 @@ export function TripEditorPage() {
       if (!h.capacity) throw new Error('Chưa chọn tải trọng.');
       if (!activeQuote) throw new Error('Chưa lấy báo giá cho nhà cung cấp, tuyến và tải trọng này: bấm Lấy báo giá.');
       const bookings = lines.map((l, i) => {
-        if (!l.pickupDate || !l.dropDate) throw new Error(`Yêu cầu dòng ${i + 1}: nhập ngày nhận hàng, ngày hạ hàng.`);
+        if (!l.pickupDate || !l.dropDate) throw new Error(`Yêu cầu dòng ${i + 1}: nhập ngày nhận hàng, ngày hạ hàng (ô vàng).`);
         return {
           bookingLineId: l.bookingLineId,
           pickupDate: l.pickupDate,
           dropDate: l.dropDate,
-          dailyFuelPrice: toNum(l.dailyFuelPrice),
-          quotedFuelPrice: toNum(l.quotedFuelPrice),
-          fuelLiters: toNum(l.fuelLiters),
+          dailyFuelPrice: l.dailyFuelPrice,
+          quotedFuelPrice: l.quotedFuelPrice,
+          fuelLiters: l.fuelLiters,
           accountingUnitId: l.accountingUnitId,
         };
       });
       const costBody = costs.map((c, i) => {
-        if (!c.fromLocationId || !c.toLocationId || !c.costTypeId || toNum(c.price) === null) throw new Error(`Chi phí dòng ${i + 1}: nhập đủ nơi đi, nơi đến, loại chi phí, giá.`);
-        const quantity = toNum(c.quantity);
-        if (quantity === null || quantity <= 0) throw new Error(`Chi phí dòng ${i + 1}: số lượng phải lớn hơn 0.`);
+        if (!c.fromLocationId || !c.toLocationId || !c.costTypeId || c.price === null) throw new Error(`Chi phí dòng ${i + 1}: nhập đủ nơi đi, nơi đến, loại chi phí, giá (ô vàng).`);
+        if (c.quantity === null || c.quantity <= 0) throw new Error(`Chi phí dòng ${i + 1}: số lượng phải lớn hơn 0.`);
         return {
           fromLocationId: c.fromLocationId,
           toLocationId: c.toLocationId,
           stopLocationId: c.stopLocationId,
           costTypeId: c.costTypeId,
-          price: toNum(c.price)!,
-          quantity,
+          price: c.price,
+          quantity: c.quantity,
           pickupDate: c.pickupDate,
           dropDate: c.dropDate,
           note: c.note,
@@ -424,6 +503,7 @@ export function TripEditorPage() {
       return api<{ id: number; code: string }>('/trips', { method: 'POST', body });
     },
     onSuccess: (created) => {
+      setDirty(false);
       notifyOk(created ? `Đã tạo chuyến ${created.code}.` : 'Đã lưu chuyến.');
       for (const k of ['trips', 'bookings', 'pending-lines', 'dashboard']) void qc.invalidateQueries({ queryKey: [k] });
       if (created) navigate(`/trips/${created.id}`, { replace: true });
@@ -435,6 +515,7 @@ export function TripEditorPage() {
   const remove = useMutation({
     mutationFn: () => api(`/trips/${tripId}`, { method: 'DELETE' }),
     onSuccess: () => {
+      setDirty(false);
       notifyOk('Đã xóa chuyến. Các dòng yêu cầu trở về Chờ xác nhận (trừ dòng đã được chuyến khác xác nhận).');
       for (const k of ['trips', 'bookings', 'pending-lines', 'dashboard']) void qc.invalidateQueries({ queryKey: [k] });
       navigate('/trips');
@@ -468,18 +549,8 @@ export function TripEditorPage() {
   const capacityOpts = (activeOffers?.routes ?? []).map((r) => ({ value: r.capacity, label: `${r.capacity} · ${fmtMoney(r.price)} đ` }));
   if (h.capacity && !capacityOpts.some((o) => sameCapacity(o.value, h.capacity)))
     capacityOpts.push({ value: h.capacity, label: activeOffers ? `${h.capacity} (không có trong báo giá mới nhất)` : `${h.capacity} · ${fmtMoney(activeQuote?.price)} đ` });
-  const locOpts = locations.options(costs.flatMap((c) => [c.fromLocationId, c.toLocationId, c.stopLocationId]));
-  const unitOpts = units.options(lines.map((l) => l.accountingUnitId));
   const noRate = !!activeOffers && !activeOffers.routes.length;
   const sum = (k: 'packages' | 'weightKg' | 'volumeM3') => lines.reduce((s, l) => s + (l[k] || 0), 0);
-  const fillBtn = (k: Parameters<typeof fillDown>[0]) =>
-    lines.length > 1 && (
-      <Tooltip label="Áp dụng giá trị dòng đầu cho tất cả dòng">
-        <ActionIcon size="xs" variant="subtle" onClick={() => fillDown(k)} ml={2}>
-          <IconArrowDown size={12} />
-        </ActionIcon>
-      </Tooltip>
-    );
 
   return (
     <>
@@ -492,7 +563,7 @@ export function TripEditorPage() {
               Danh sách
             </Button>
             {d && (
-              <Button variant="light" color="red" leftSection={<IconTrash size={16} />} onClick={() => confirmDelete(`chuyến ${d.code}`, () => remove.mutate())}>
+              <Button variant="default" color="red" leftSection={<IconTrash size={16} />} onClick={() => confirmDelete(`chuyến ${d.code}`, () => remove.mutate())}>
                 Xóa
               </Button>
             )}
@@ -512,62 +583,46 @@ export function TripEditorPage() {
           </Tooltip>
         }
       >
-        <Grid>
-          <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-            <TextInput label="Mã chuyến" value={d?.code ?? '(Tự động)'} disabled />
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-            <TextInput label="Người lập" value={d?.creatorName ?? user?.fullName ?? ''} disabled />
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-            <DateInput label="Ngày lập" required valueFormat="DD/MM/YYYY" value={h.tripDate} onChange={(v) => setH({ ...h, tripDate: v })} description="Lấy báo giá mới nhất tại ngày này" />
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-            <Select
-              label="Trạng thái"
-              required
-              allowDeselect={false}
-              data={toOptions(TRIP_STATUS)}
-              value={String(h.status)}
-              onChange={(v) => v && setH({ ...h, status: Number(v) })}
-              description={h.status === TRIP_NEW ? 'Chưa xác nhận dòng nào; chuyến khác vẫn lấy được các dòng' : 'Các dòng của chuyến được xác nhận'}
-            />
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
+        {/* Đầu phiếu như MES: lưới 8 cột thẳng hàng; hàng 1 chứng từ, hàng 2 tuyến và giá (theo thứ tự chọn nhà cung cấp → nơi đi, nơi
+            đến → tải trọng), hàng 3 thực hiện, hàng 4 hóa đơn. Ô do hệ thống điền (mã, người lập, số km, giá cước) xám, chỉ đọc */}
+        <div className="form-head-wrap">
+          <div className="form-head">
+            <TextInput label="Mã chuyến" value={d?.code ?? ''} placeholder="Tự sinh khi lưu" readOnly className="field-readonly" />
+            <FieldHint hint="Hệ thống lấy báo giá đã duyệt mới nhất tại ngày này.">
+              <DateField label="Ngày lập" required clearable={false} value={h.tripDate} onChange={(v) => setH({ ...h, tripDate: v || null })} />
+            </FieldHint>
+            <FieldHint hint={h.status === TRIP_NEW ? 'Tạo mới: chưa xác nhận dòng nào; chuyến khác vẫn lấy được các dòng.' : 'Các dòng của chuyến được xác nhận booking.'}>
+              <OptionSelect label="Trạng thái" required data={toOptions(TRIP_STATUS)} value={String(h.status)} onChange={(v) => v && setH({ ...h, status: Number(v) })} />
+            </FieldHint>
+            <FieldHint hint={carrierIds ? `${carrierIds.length} nhà cung cấp có báo giá đã duyệt tại ngày lập.` : undefined}>
+              <IdSelect className="fh-3" label="Nhà cung cấp" required data={carrierOpts} value={h.carrierId} onChange={changeCarrier} placeholder="Gõ tên hoặc mã để tìm" />
+            </FieldHint>
+            <TextInput className="fh-2 field-readonly" label="Người lập" value={d?.creatorName ?? user?.fullName ?? ''} readOnly />
+
+            <FieldHint hint={h.carrierId && routesQ.data ? `${fromList.length} nơi đi trong báo giá của nhà cung cấp.` : undefined}>
+              <IdSelect
+                className="fh-2"
+                label="Nơi đi"
+                required
+                data={fromOpts}
+                value={h.fromLocationId}
+                onChange={changeFrom}
+                disabled={!h.carrierId}
+                placeholder={h.carrierId ? 'Gõ để tìm' : 'Chọn nhà cung cấp trước'}
+              />
+            </FieldHint>
             <IdSelect
-              label="Nhà cung cấp"
-              required
-              data={carrierOpts}
-              value={h.carrierId}
-              onChange={changeCarrier}
-              description={carrierIds ? `${carrierIds.length} nhà cung cấp có báo giá đã duyệt tại ngày lập` : undefined}
-            />
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-            <IdSelect
-              label="Nơi đi"
-              required
-              data={fromOpts}
-              value={h.fromLocationId}
-              onChange={changeFrom}
-              disabled={!h.carrierId}
-              placeholder={h.carrierId ? undefined : 'Chọn nhà cung cấp trước'}
-              description={h.carrierId && routesQ.data ? `${fromList.length} nơi đi trong báo giá` : undefined}
-            />
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-            <IdSelect
+              className="fh-2"
               label="Nơi đến"
               required
               data={toOpts}
               value={h.toLocationId}
               onChange={changeTo}
               disabled={!h.carrierId || !h.fromLocationId}
-              placeholder={h.fromLocationId ? undefined : 'Chọn nơi đi trước'}
+              placeholder={h.fromLocationId ? 'Gõ để tìm' : 'Chọn nơi đi trước'}
             />
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-            <Select
+            <OptionSelect
+              className="fh-2"
               label="Tải trọng"
               required
               data={capacityOpts}
@@ -578,53 +633,38 @@ export function TripEditorPage() {
                 if (!activeOffers && !quoting && route && h.carrierId && h.tripDate) void loadOffers(h);
               }}
               disabled={!route || !h.carrierId}
-              placeholder={route ? undefined : 'Chọn nơi đi, nơi đến trước'}
+              placeholder={route ? undefined : 'Chọn tuyến trước'}
               rightSection={quoting ? <Loader size={14} /> : undefined}
-              error={noRate ? 'Nhà cung cấp chưa có báo giá đã duyệt cho tuyến này tại ngày lập' : undefined}
+              emptyMessage={quoting ? 'Đang tải…' : 'Chưa có tải trọng trong báo giá'}
+              error={noRate ? 'Chưa có báo giá đã duyệt cho tuyến này tại ngày lập' : undefined}
             />
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-            <TextInput label="Số km" value={fmtNum(km)} readOnly className="readonly-input" />
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-            <TextInput label="Giá cước" value={fmtMoney(freightPrice)} placeholder="Chưa lấy báo giá" readOnly className="readonly-input" />
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-            <DateInput label="Ngày nhận" required valueFormat="DD/MM/YYYY" value={h.pickupDate} onChange={(v) => setHeaderDate('pickupDate', v)} />
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-            <DateInput label="Ngày hạ" required valueFormat="DD/MM/YYYY" value={h.dropDate} onChange={(v) => setHeaderDate('dropDate', v)} />
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-            <TextInput label="Tên tài xế" maxLength={150} value={h.driverName} onChange={(e) => setH({ ...h, driverName: e.currentTarget.value })} />
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
+            <TextInput label="Số km" value={fmtNum(km)} readOnly className="field-readonly" />
+            <TextInput className="field-readonly" label="Giá cước" value={fmtMoney(freightPrice)} placeholder="Chưa lấy báo giá" readOnly />
+
+            <DateField label="Ngày nhận" required clearable={false} value={h.pickupDate} onChange={(v) => setHeaderDate('pickupDate', v || null)} />
+            <DateField label="Ngày hạ" required clearable={false} value={h.dropDate} onChange={(v) => setHeaderDate('dropDate', v || null)} />
+            <TextInput className="fh-2" label="Tên tài xế" maxLength={150} value={h.driverName} onChange={(e) => setH({ ...h, driverName: e.currentTarget.value })} />
             <TextInput label="SĐT tài xế" maxLength={30} value={h.driverPhone} onChange={(e) => setH({ ...h, driverPhone: e.currentTarget.value })} />
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
             <TextInput label="Biển số xe" maxLength={30} value={h.plateNo} onChange={(e) => setH({ ...h, plateNo: e.currentTarget.value })} />
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
             <IdSelect
+              className="fh-2"
               label="Công ty xuất hóa đơn"
               data={invoiceCompanies.options([h.invoiceCompanyId])}
               value={h.invoiceCompanyId}
               onChange={(v) => setH({ ...h, invoiceCompanyId: v })}
+              placeholder="Gõ tên hoặc mã số thuế"
             />
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-            <TextInput label="Số hóa đơn" maxLength={50} value={h.invoiceNo} onChange={(e) => setH({ ...h, invoiceNo: e.currentTarget.value })} />
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, md: 9 }}>
-            <Textarea label="Ghi chú" autosize minRows={1} maxRows={4} maxLength={1000} value={h.note} onChange={(e) => setH({ ...h, note: e.currentTarget.value })} />
-          </Grid.Col>
-        </Grid>
+
+            <TextInput className="fh-2" label="Số hóa đơn" maxLength={50} value={h.invoiceNo} onChange={(e) => setH({ ...h, invoiceNo: e.currentTarget.value })} />
+            <TextInput className="fh-6" label="Ghi chú" placeholder="Nhập ghi chú (nếu có)" maxLength={1000} value={h.note} onChange={(e) => setH({ ...h, note: e.currentTarget.value })} />
+          </div>
+        </div>
         <Text size="xs" mt="sm" c={quoteStale || (!activeQuote && route && h.carrierId) ? 'orange.8' : 'dimmed'}>
           {activeQuote
             ? `Báo giá đang dùng: hiệu lực từ ${fmtDate(activeQuote.validFrom)}${activeQuote.validTo ? ` đến ${fmtDate(activeQuote.validTo)}` : ''}, lấy theo ngày lập ${fmtDate(activeQuote.tripDate)}. Giá lưu theo chuyến, chỉ đổi khi bấm Lấy báo giá.`
             : route && h.carrierId
               ? 'Chưa lấy báo giá cho nhà cung cấp, tuyến và tải trọng này: bấm Lấy báo giá.'
-              : 'Chọn nhà cung cấp → nơi đi, nơi đến → tải trọng: hệ thống lấy giá cước và chi phí trong báo giá đã duyệt mới nhất tại ngày lập.'}
+              : 'Chọn nhà cung cấp, rồi nơi đi, nơi đến, rồi tải trọng: hệ thống lấy giá cước và chi phí trong báo giá đã duyệt mới nhất tại ngày lập.'}
           {quoteStale && ' Ngày lập đã đổi so với lúc lấy báo giá: bấm Lấy báo giá nếu muốn áp giá theo ngày mới.'}
         </Text>
       </Panel>
@@ -655,224 +695,71 @@ export function TripEditorPage() {
           </Button>
         }
       >
-        <ScrollArea type="auto" offsetScrollbars>
-          <table className="edit-grid">
-            <thead>
-              <tr>
-                <th style={{ width: 44 }}>STT</th>
-                <th>Mã yêu cầu</th>
-                <th>Người yêu cầu</th>
-                <th>Khách hàng</th>
-                <th>Tuyến của dòng</th>
-                <th>Số kiện</th>
-                <th>Kg</th>
-                <th>m³</th>
-                <th>Ưu tiên</th>
-                <th>Ngày mong muốn</th>
-                <th className="req" style={{ width: 140 }}>
-                  Ngày nhận hàng{fillBtn('pickupDate')}
-                </th>
-                <th className="req" style={{ width: 140 }}>
-                  Ngày hạ hàng{fillBtn('dropDate')}
-                </th>
-                <th style={{ width: 120 }}>Giá dầu theo ngày{fillBtn('dailyFuelPrice')}</th>
-                <th style={{ width: 120 }}>Dầu báo giá{fillBtn('quotedFuelPrice')}</th>
-                <th style={{ width: 110 }}>Số lít tiêu hao{fillBtn('fuelLiters')}</th>
-                <th>Định mức báo giá theo tuyến</th>
-                <th>% biên độ tăng</th>
-                <th>Thành tiền tăng cộng cước</th>
-                <th style={{ minWidth: 190 }}>Đơn vị hạch toán{fillBtn('accountingUnitId')}</th>
-                <th>Chi phí phân bổ</th>
-                <th style={{ width: 44 }} />
-              </tr>
-            </thead>
-            <tbody>
-              {lines.map((l, i) => {
-                const c = calc.bookings[i];
-                return (
-                  <tr key={l.bookingLineId}>
-                    <td className="ro">{i + 1}</td>
-                    <td className="ro">
-                      <Group gap={4} wrap="nowrap">
-                        <Text component={Link} to={`/bookings/${l.bookingId}`} size="sm" c="blue">
-                          {l.bookingCode}
-                        </Text>
-                        {l.confirmedTripCode && (
-                          <Tooltip label={`Dòng đã xác nhận booking ở chuyến ${l.confirmedTripCode}: gỡ khỏi chuyến này trước khi chuyển Đang booking`}>
-                            <IconAlertTriangle size={16} color="var(--mantine-color-orange-7)" />
-                          </Tooltip>
-                        )}
-                      </Group>
-                    </td>
-                    <td className="ro">{l.requesterName}</td>
-                    <td className="ro">{l.customerName}</td>
-                    <td className="ro">
-                      {l.fromName} → {l.toName}
-                    </td>
-                    <td className="ro num">{fmtNum(l.packages)}</td>
-                    <td className="ro num">{fmtNum(l.weightKg)}</td>
-                    <td className="ro num">{fmtNum(l.volumeM3)}</td>
-                    <td className="ro">
-                      <StatusBadge map={PRIORITY} value={l.priority} />
-                    </td>
-                    <td className="ro">{fmtDate(l.expectedDate)}</td>
-                    <td>
-                      <DateInput valueFormat="DD/MM/YYYY" value={l.pickupDate} onChange={(v) => setLine(l.bookingLineId, { pickupDate: v })} />
-                    </td>
-                    <td>
-                      <DateInput valueFormat="DD/MM/YYYY" value={l.dropDate} onChange={(v) => setLine(l.bookingLineId, { dropDate: v })} />
-                    </td>
-                    <td>
-                      <NumberInput min={0} decimalScale={2} value={l.dailyFuelPrice} onChange={(v) => setLine(l.bookingLineId, { dailyFuelPrice: v })} />
-                    </td>
-                    <td>
-                      <NumberInput min={0} decimalScale={2} value={l.quotedFuelPrice} onChange={(v) => setLine(l.bookingLineId, { quotedFuelPrice: v })} />
-                    </td>
-                    <td>
-                      <NumberInput min={0} decimalScale={3} value={l.fuelLiters} onChange={(v) => setLine(l.bookingLineId, { fuelLiters: v })} />
-                    </td>
-                    <td className="ro num">{fmtMoney(c?.routeQuota)}</td>
-                    <td className="ro num">{fmtPercent(c?.increaseRate)}</td>
-                    <td className="ro num">{fmtMoney(c?.surchargeAmount)}</td>
-                    <td>
-                      <IdSelect data={unitOpts} value={l.accountingUnitId} onChange={(v) => setLine(l.bookingLineId, { accountingUnitId: v })} />
-                    </td>
-                    <td className="ro num">
-                      <b>{fmtMoney(c?.allocatedAmount)}</b>
-                    </td>
-                    <td>
-                      <Tooltip label="Gỡ khỏi chuyến (dòng trở về Chờ xác nhận khi lưu)">
-                        <ActionIcon variant="subtle" color="red" onClick={() => setLines(lines.filter((x) => x.bookingLineId !== l.bookingLineId))}>
-                          <IconTrash size={16} />
-                        </ActionIcon>
-                      </Tooltip>
-                    </td>
-                  </tr>
-                );
-              })}
-              {!lines.length && (
-                <tr>
-                  <td colSpan={21} style={{ textAlign: 'center', color: '#868e96', padding: 16 }}>
-                    Chưa có yêu cầu. Bấm <b>Lấy dữ liệu</b> để chọn các dòng yêu cầu đang chờ xác nhận.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-            {lines.length > 0 && (
-              <tfoot>
-                <tr>
-                  <td colSpan={5}>Tổng cộng</td>
-                  <td className="num">{fmtNum(sum('packages'))}</td>
-                  <td className="num">{fmtNum(sum('weightKg'))}</td>
-                  <td className="num">{fmtNum(sum('volumeM3'))}</td>
-                  <td colSpan={9} />
-                  <td className="num">{fmtMoney(calc.surchargeTotal)}</td>
-                  <td />
-                  <td className="num">{fmtMoney(calc.bookings.reduce((s, b) => s + b.allocatedAmount, 0))}</td>
-                  <td />
-                </tr>
-              </tfoot>
-            )}
-          </table>
-        </ScrollArea>
-        <Text size="xs" c="dimmed" mt={6}>
-          Định mức = số lít × dầu báo giá · % biên độ tăng = (giá dầu theo ngày − dầu báo giá) / dầu báo giá · Thành tiền tăng = định mức × % biên độ tăng · Chi phí phân bổ = (giá cước + chi phí phát sinh) chia theo m³ + thành tiền tăng của dòng.
-        </Text>
+        <div>
+          <SheetGrid
+            label="Danh sách yêu cầu book xe của chuyến"
+            fitRows={12}
+            value={rows}
+            onChange={(next) => setLines(next.map(({ calc: _calc, ...l }) => l))}
+            columns={lineColumns}
+            rowKey={(r) => r.bookingLineId}
+            onDeleteRow={(r) => setLines((old) => old.filter((x) => x.bookingLineId !== r.bookingLineId))}
+            deleteLabel="Gỡ khỏi chuyến (dòng trở về Chờ xác nhận khi lưu)"
+            frozen={1}
+            empty={
+              <>
+                Chưa có yêu cầu. Bấm <b>Lấy dữ liệu</b> để chọn các dòng yêu cầu đang chờ xác nhận.
+              </>
+            }
+            footer={
+              lines.length > 0 && (
+                <div className="sheet-totals" aria-live="polite">
+                  <span>
+                    Tổng số kiện <output>{fmtNum(sum('packages'))}</output>
+                  </span>
+                  <span>
+                    Tổng kg <output>{fmtNum(sum('weightKg'))}</output>
+                  </span>
+                  <span>
+                    Tổng m³ <output>{fmtNum(sum('volumeM3'))}</output>
+                  </span>
+                  <span>
+                    Thành tiền tăng <output>{fmtMoney(calc.surchargeTotal)}</output>
+                  </span>
+                  <span>
+                    Chi phí phân bổ <output>{fmtMoney(calc.bookings.reduce((s, b) => s + b.allocatedAmount, 0))}</output>
+                  </span>
+                </div>
+              )
+            }
+            hint="Ô vàng bắt buộc, ô xám lấy từ yêu cầu hoặc tự tính. Cùng giá dầu, cùng đơn vị cho nhiều dòng: chọn ô dòng đầu rồi kéo ô vuông nhỏ ở góc xuống, hoặc Ctrl+C rồi chọn vùng và Ctrl+V. Định mức = số lít × dầu báo giá; % biên độ tăng = (giá dầu theo ngày − dầu báo giá) / dầu báo giá; thành tiền tăng = định mức × % biên độ tăng; chi phí phân bổ = (giá cước + chi phí phát sinh) chia theo m³ + thành tiền tăng của dòng."
+          />
+        </div>
       </Panel>
 
-      <Panel
-        title={`Chi phí phát sinh (${costs.length})`}
-        right={
-          <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} onClick={() => setCosts([...costs, blankCost(h, route?.fromId ?? null, route?.toId ?? null)])}>
-            Thêm chi phí
-          </Button>
-        }
-      >
-        <ScrollArea type="auto" offsetScrollbars>
-          <table className="edit-grid">
-            <thead>
-              <tr>
-                <th style={{ width: 44 }}>STT</th>
-                <th className="req" style={{ minWidth: 160 }}>Nơi đi</th>
-                <th className="req" style={{ minWidth: 160 }}>Nơi đến</th>
-                <th style={{ minWidth: 160 }}>Địa điểm dừng</th>
-                <th className="req" style={{ minWidth: 190 }}>Loại chi phí</th>
-                <th className="req" style={{ width: 140 }}>Giá</th>
-                <th className="req" style={{ width: 100 }}>Số lượng</th>
-                <th style={{ width: 130 }}>Thành tiền</th>
-                <th style={{ width: 140 }}>Ngày nhận</th>
-                <th style={{ width: 140 }}>Ngày hạ</th>
-                <th style={{ minWidth: 200 }}>Ghi chú</th>
-                <th style={{ width: 90 }}>Nguồn</th>
-                <th style={{ width: 44 }} />
-              </tr>
-            </thead>
-            <tbody>
-              {costs.map((c, i) => (
-                <tr key={c.key}>
-                  <td className="ro">{i + 1}</td>
-                  <td>
-                    <IdSelect data={locOpts} value={c.fromLocationId} onChange={(v) => setCost(c.key, { fromLocationId: v })} />
-                  </td>
-                  <td>
-                    <IdSelect data={locOpts} value={c.toLocationId} onChange={(v) => setCost(c.key, { toLocationId: v })} />
-                  </td>
-                  <td>
-                    <IdSelect data={locOpts} value={c.stopLocationId} onChange={(v) => setCost(c.key, { stopLocationId: v })} />
-                  </td>
-                  <td>
-                    <IdSelect data={costTypes.options([c.costTypeId])} value={c.costTypeId} onChange={(v) => setCost(c.key, { costTypeId: v })} />
-                  </td>
-                  <td>
-                    <NumberInput min={0} decimalScale={2} value={c.price} onChange={(v) => setCost(c.key, { price: v })} />
-                  </td>
-                  <td>
-                    <NumberInput min={0} decimalScale={3} value={c.quantity} onChange={(v) => setCost(c.key, { quantity: v })} />
-                  </td>
-                  <td className="ro num">{fmtMoney(costAmount(toNum(c.price) ?? 0, toNum(c.quantity) ?? 0))}</td>
-                  <td>
-                    <DateInput valueFormat="DD/MM/YYYY" clearable value={c.pickupDate} onChange={(v) => setCost(c.key, { pickupDate: v })} />
-                  </td>
-                  <td>
-                    <DateInput valueFormat="DD/MM/YYYY" clearable value={c.dropDate} onChange={(v) => setCost(c.key, { dropDate: v })} />
-                  </td>
-                  <td>
-                    <TextInput maxLength={500} value={c.note} onChange={(e) => setCost(c.key, { note: e.currentTarget.value })} />
-                  </td>
-                  <td className="ro">
-                    <Badge size="sm" variant="light" color={c.isManual ? 'gray' : 'blue'} style={{ textTransform: 'none' }}>
-                      {c.isManual ? 'Nhập tay' : 'Báo giá'}
-                    </Badge>
-                  </td>
-                  <td>
-                    <ActionIcon variant="subtle" color="red" onClick={() => setCosts(costs.filter((x) => x.key !== c.key))}>
-                      <IconTrash size={16} />
-                    </ActionIcon>
-                  </td>
-                </tr>
-              ))}
-              {!costs.length && (
-                <tr>
-                  <td colSpan={13} style={{ textAlign: 'center', color: '#868e96', padding: 12 }}>
-                    Chưa có chi phí phát sinh. Chi phí cấu hình trong báo giá được tự điền khi lấy báo giá hoặc chọn tải trọng.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-            {costs.length > 0 && (
-              <tfoot>
-                <tr>
-                  <td colSpan={7}>Tổng chi phí phát sinh</td>
-                  <td className="num">{fmtMoney(calc.costTotal)}</td>
-                  <td colSpan={5} />
-                </tr>
-              </tfoot>
-            )}
-          </table>
-        </ScrollArea>
-        <Text size="xs" c="dimmed" mt={6}>
-          Thành tiền = Giá × Số lượng. Lấy lại báo giá thì dòng chi phí theo báo giá được nạp lại giá mới (giữ số lượng, ngày, ghi chú đã nhập); dòng nhập tay giữ nguyên.
-        </Text>
+      <Panel title={`Chi phí phát sinh (${costs.length})`}>
+        <div>
+          <SheetGrid
+            label="Chi phí phát sinh"
+            fitRows={8}
+            value={costs}
+            onChange={setCosts}
+            columns={costColumns}
+            rowKey={(c) => c.key}
+            createRow={() => blankCost(h, route?.fromId ?? null, route?.toId ?? null)}
+            duplicateRow={(c) => ({ ...c, key: seq++, isManual: true })}
+            footer={
+              costs.length > 0 && (
+                <div className="sheet-totals" aria-live="polite">
+                  <span>
+                    Tổng chi phí phát sinh <output>{fmtMoney(calc.costTotal)}</output>
+                  </span>
+                </div>
+              )
+            }
+            hint="Chi phí cấu hình trong báo giá được tự điền khi lấy báo giá hoặc chọn tải trọng (nguồn Báo giá); lấy lại báo giá thì dòng theo báo giá nạp lại giá mới, giữ số lượng, ngày, ghi chú đã nhập; dòng nhập tay giữ nguyên. Thành tiền = Giá × Số lượng. Dán từ Excel được; chuột phải để chèn, nhân bản, xóa dòng."
+          />
+        </div>
       </Panel>
 
       {picking && <PickBookingModal opened onClose={() => setPicking(false)} onPick={pick} exclude={lines.map((l) => l.bookingLineId)} />}

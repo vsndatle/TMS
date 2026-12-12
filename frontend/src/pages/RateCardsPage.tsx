@@ -1,13 +1,15 @@
-import { ActionIcon, Alert, Autocomplete, Button, Group, Modal, NumberInput, ScrollArea, Select, Tabs, Text, TextInput, Tooltip } from '@mantine/core';
-import { DateInput } from '@mantine/dates';
+import { ActionIcon, Alert, Button, Group, Modal, Tabs, Text, TextInput, Tooltip } from '@mantine/core';
 import { IconCircleCheck, IconCopy, IconEdit, IconEye, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
-import { DataTable, IdSelect, PageHeader, Panel, StatusBadge, confirmDelete, notifyError, notifyOk, type Column } from '../components/ui';
+import { useMemo, useRef, useState } from 'react';
+import { DateField } from '../components/DateField';
+import { SheetGrid, sheetDecimal, sheetSelect, sheetSuggest, type SheetColumn } from '../components/SheetGrid';
+import { sheetCatalog } from '../components/sheetColumns';
+import { DataTable, IdSelect, OptionSelect, PageHeader, Panel, StatusBadge, confirmDelete, notifyError, notifyOk, type Column } from '../components/ui';
 import { api, qs, type Paged } from '../lib/api';
 import { useCatalog } from '../lib/catalogs';
 import { RATE_APPROVED, RATE_STATUS, toOptions } from '../lib/constants';
-import { fmtDate, fmtMoney, fmtNum, toNum, todayStr } from '../lib/format';
+import { fmtDate, fmtMoney, fmtNum, todayStr } from '../lib/format';
 
 interface RouteRow {
   routeId: number;
@@ -30,9 +32,9 @@ interface RouteLine {
   key: number;
   fromLocationId: number | null;
   toLocationId: number | null;
-  km: number | string;
+  km: number | null;
   capacity: string;
-  price: number | string;
+  price: number | null;
 }
 interface CostLine {
   key: number;
@@ -40,7 +42,7 @@ interface CostLine {
   toLocationId: number | null;
   stopLocationId: number | null;
   costTypeId: number | null;
-  price: number | string;
+  price: number | null;
   /** Trống: áp mọi tải trọng của tuyến */
   capacity: string | null;
 }
@@ -75,8 +77,8 @@ interface CardDetail {
 
 let seq = 1;
 const nextKey = () => seq++;
-const newRoute = (): RouteLine => ({ key: nextKey(), fromLocationId: null, toLocationId: null, km: '', capacity: '', price: '' });
-const newCost = (): CostLine => ({ key: nextKey(), fromLocationId: null, toLocationId: null, stopLocationId: null, costTypeId: null, price: '', capacity: null });
+const newRoute = (): RouteLine => ({ key: nextKey(), fromLocationId: null, toLocationId: null, km: null, capacity: '', price: null });
+const newCost = (): CostLine => ({ key: nextKey(), fromLocationId: null, toLocationId: null, stopLocationId: null, costTypeId: null, price: null, capacity: null });
 const emptyForm = (): CardForm => ({ id: null, carrierId: null, validFrom: todayStr(), validTo: null, note: '', status: 1, approvedBy: null, approvedAt: null, usedTrips: 0, routes: [newRoute()], costs: [] });
 
 /** Ngày sau một ngày 'YYYY-MM-DD' */
@@ -101,7 +103,7 @@ function fromDetail(d: CardDetail, copy = false): CardForm {
     usedTrips: copy ? 0 : d.usedTrips,
     version: copy ? undefined : d.version,
     routes: d.routes.map((r) => ({ key: nextKey(), ...r })),
-    costs: d.costs.map((c) => ({ key: nextKey(), ...c, price: c.price ?? '' })),
+    costs: d.costs.map((c) => ({ key: nextKey(), ...c })),
   };
 }
 
@@ -236,9 +238,16 @@ export function RateCardsPage() {
           <IdSelect label="Nhà cung cấp" data={carriers.options()} value={f.carrierId} onChange={(v) => setF({ ...f, carrierId: v })} w={240} />
           <IdSelect label="Nơi đi" data={locations.options()} value={f.fromId} onChange={(v) => setF({ ...f, fromId: v })} w={180} />
           <IdSelect label="Nơi đến" data={locations.options()} value={f.toId} onChange={(v) => setF({ ...f, toId: v })} w={180} />
-          <Autocomplete label="Tải trọng" data={capacities.data ?? []} value={f.capacity} onChange={(v) => setF({ ...f, capacity: v })} w={130} />
-          <DateInput label="Hiệu lực tại ngày" valueFormat="DD/MM/YYYY" clearable value={f.activeOn} onChange={(v) => setF({ ...f, activeOn: v })} w={150} />
-          <Select label="Trạng thái" clearable data={toOptions(RATE_STATUS)} value={f.status} onChange={(v) => setF({ ...f, status: v })} w={130} />
+          <OptionSelect
+            label="Tải trọng"
+            clearable
+            data={(capacities.data ?? []).map((c) => ({ value: c, label: c }))}
+            value={f.capacity || null}
+            onChange={(v) => setF({ ...f, capacity: v ?? '' })}
+            w={140}
+          />
+          <DateField label="Hiệu lực tại ngày" value={f.activeOn} onChange={(v) => setF({ ...f, activeOn: v || null })} w={150} />
+          <OptionSelect label="Trạng thái" clearable data={toOptions(RATE_STATUS)} value={f.status} onChange={(v) => setF({ ...f, status: v })} w={140} />
           <Button leftSection={<IconSearch size={16} />} onClick={apply}>
             Tìm kiếm
           </Button>
@@ -273,21 +282,74 @@ function RateCardModal({
   const costTypes = useCatalog('cost-types');
   const [tab, setTab] = useState<string | null>('routes');
   const ro = form.status === RATE_APPROVED;
+  // Tuyến mới nhất cho ô tải trọng của lưới chi phí: đọc qua ref để cột không dựng lại theo từng phím gõ ở lưới tuyến
+  const routesRef = useRef(form.routes);
+  routesRef.current = form.routes;
 
-  const setRoute = (key: number, patch: Partial<RouteLine>) => setForm({ ...form, routes: form.routes.map((r) => (r.key === key ? { ...r, ...patch } : r)) });
-  const setCost = (key: number, patch: Partial<CostLine>) => setForm({ ...form, costs: form.costs.map((c) => (c.key === key ? { ...c, ...patch } : c)) });
+  // Cột chỉ dựng lại khi danh mục tải xong hoặc đổi chế độ xem (báo giá đã duyệt: mọi ô khóa)
+  const routeColumns = useMemo<SheetColumn<RouteLine>[]>(
+    () => [
+      sheetCatalog<RouteLine>('fromLocationId', 'Nơi đi', locations, { required: !ro, disabled: ro, minWidth: 190 }),
+      sheetCatalog<RouteLine>('toLocationId', 'Nơi đến', locations, { required: !ro, disabled: ro, minWidth: 190 }),
+      sheetDecimal<RouteLine>('km', 'Số km', { decimals: 2, disabled: ro, minWidth: 90 }),
+      sheetSuggest<RouteLine>(
+        'Tải trọng',
+        {
+          id: 'capacity',
+          get: (r) => r.capacity,
+          set: (r, v) => ({ ...r, capacity: v }),
+          options: () => (capacities.length ? [{ group: 'Tải trọng đã có', items: capacities.map((c) => ({ value: c })) }] : []),
+          maxLength: 50,
+          placeholder: 'VD: 5T',
+        },
+        { required: !ro, disabled: ro, minWidth: 120 },
+      ),
+      sheetDecimal<RouteLine>('price', 'Giá cước', { decimals: 2, required: !ro, disabled: ro, minWidth: 140 }),
+    ],
+    [locations, capacities, ro],
+  );
+  const costColumns = useMemo<SheetColumn<CostLine>[]>(
+    () => [
+      sheetCatalog<CostLine>('fromLocationId', 'Nơi đi', locations, { required: !ro, disabled: ro, minWidth: 170 }),
+      sheetCatalog<CostLine>('toLocationId', 'Nơi đến', locations, { required: !ro, disabled: ro, minWidth: 170 }),
+      sheetCatalog<CostLine>('stopLocationId', 'Địa điểm dừng', locations, { disabled: ro, minWidth: 170 }),
+      sheetCatalog<CostLine>('costTypeId', 'Loại chi phí', costTypes, { required: !ro, disabled: ro, minWidth: 190 }),
+      sheetSelect<CostLine>(
+        'Tải trọng',
+        {
+          // Tải trọng chọn được: các tải trọng của tuyến cùng nơi đi, nơi đến trong báo giá (máy chủ kiểm lại khi lưu)
+          options: (c) => {
+            const caps = routesRef.current
+              .filter((r) => r.fromLocationId === c.fromLocationId && r.toLocationId === c.toLocationId)
+              .map((r) => r.capacity.trim())
+              .filter(Boolean);
+            return [...new Set([...caps, ...(c.capacity ? [c.capacity] : [])])].map((v) => ({ value: v, label: v }));
+          },
+          get: (c) => c.capacity,
+          set: (c, v) => ({ ...c, capacity: v }),
+          openOnClick: true,
+          nothingFoundMessage: 'Không có tải trọng khớp',
+          emptyMessage: 'Chưa có tuyến cùng nơi đi, nơi đến',
+        },
+        { disabled: ro, minWidth: 130 },
+      ),
+      sheetDecimal<CostLine>('price', 'Giá', { decimals: 2, disabled: ro, minWidth: 130 }),
+    ],
+    [locations, costTypes, ro],
+  );
 
   const save = useMutation({
     mutationFn: (approve: boolean) => {
       if (!form.carrierId) throw new Error('Chưa chọn nhà cung cấp.');
       if (!form.validFrom) throw new Error('Chưa nhập "hiệu lực từ".');
+      if (!form.routes.length) throw new Error('Báo giá cần ít nhất một tuyến.');
       const routes = form.routes.map((r, i) => {
-        if (!r.fromLocationId || !r.toLocationId || !r.capacity.trim() || toNum(r.price) === null) throw new Error(`Thông tin tuyến dòng ${i + 1}: nhập đủ nơi đi, nơi đến, tải trọng, giá cước.`);
-        return { fromLocationId: r.fromLocationId, toLocationId: r.toLocationId, km: toNum(r.km) ?? 0, capacity: r.capacity.trim(), price: toNum(r.price)! };
+        if (!r.fromLocationId || !r.toLocationId || !r.capacity.trim() || r.price === null) throw new Error(`Thông tin tuyến dòng ${i + 1}: nhập đủ nơi đi, nơi đến, tải trọng, giá cước (ô vàng).`);
+        return { fromLocationId: r.fromLocationId, toLocationId: r.toLocationId, km: r.km ?? 0, capacity: r.capacity.trim(), price: r.price };
       });
       const costs = form.costs.map((c, i) => {
-        if (!c.fromLocationId || !c.toLocationId || !c.costTypeId) throw new Error(`Chi phí dòng ${i + 1}: nhập đủ nơi đi, nơi đến, loại chi phí.`);
-        return { fromLocationId: c.fromLocationId, toLocationId: c.toLocationId, stopLocationId: c.stopLocationId, costTypeId: c.costTypeId, price: toNum(c.price), capacity: c.capacity };
+        if (!c.fromLocationId || !c.toLocationId || !c.costTypeId) throw new Error(`Chi phí dòng ${i + 1}: nhập đủ nơi đi, nơi đến, loại chi phí (ô vàng).`);
+        return { fromLocationId: c.fromLocationId, toLocationId: c.toLocationId, stopLocationId: c.stopLocationId, costTypeId: c.costTypeId, price: c.price, capacity: c.capacity };
       });
       const body = { carrierId: form.carrierId, validFrom: form.validFrom, validTo: form.validTo, note: form.note, routes, costs, version: form.version, approve };
       return form.id ? api(`/rate-cards/${form.id}`, { method: 'PUT', body }) : api(`/rate-cards`, { method: 'POST', body });
@@ -320,16 +382,13 @@ function RateCardModal({
     onError: notifyError,
   });
 
-  const locOpts = locations.options([...form.routes.flatMap((r) => [r.fromLocationId, r.toLocationId]), ...form.costs.flatMap((c) => [c.fromLocationId, c.toLocationId, c.stopLocationId])]);
-  /** Tải trọng chọn được cho dòng chi phí: các tải trọng của tuyến cùng nơi đi, nơi đến trong báo giá (máy chủ kiểm lại khi lưu) */
-  const capacityOpts = (c: CostLine) => {
-    const caps = form.routes.filter((r) => r.fromLocationId === c.fromLocationId && r.toLocationId === c.toLocationId).map((r) => r.capacity.trim()).filter(Boolean);
-    return [...new Set([...caps, ...(c.capacity ? [c.capacity] : [])])];
-  };
   const title = ro ? 'Xem báo giá (đã duyệt)' : form.id ? 'Sửa báo giá nháp' : 'Thêm báo giá';
+  // Gợi ý chặng của dòng chi phí mới theo tuyến đầu tiên cho nhanh
+  const firstRoute = form.routes[0];
 
   return (
-    <Modal opened onClose={() => setForm(null)} title={<Text fw={700}>{title}</Text>} size="min(1100px, 96vw)" closeOnClickOutside={false}>
+    // Esc trong lưới là bỏ chọn ô, đóng danh sách: không đóng cả popup (như popup có lưới của MES)
+    <Modal opened onClose={() => setForm(null)} title={<Text fw={700}>{title}</Text>} size="min(1100px, 96vw)" closeOnClickOutside={false} closeOnEscape={false}>
       {ro && (
         <Alert color="teal" mb="sm" py={8}>
           Đã duyệt{form.approvedBy ? ` bởi ${form.approvedBy}` : ''}
@@ -337,165 +396,81 @@ function RateCardModal({
           {form.usedTrips ? `, đang được ${form.usedTrips} chuyến dùng` : ''}. Báo giá đã duyệt không sửa được; đổi giá thì bấm <b>Sao chép thành báo giá mới</b>, đặt "hiệu lực từ" sau {fmtDate(form.validFrom)} rồi duyệt.
         </Alert>
       )}
-      <Group align="flex-end" wrap="wrap" mb="sm">
-        <IdSelect label="Nhà cung cấp" required data={carriers.options([form.carrierId])} value={form.carrierId} onChange={(v) => setForm({ ...form, carrierId: v })} w={280} disabled={ro} />
-        <DateInput label="Hiệu lực từ" required valueFormat="DD/MM/YYYY" value={form.validFrom} onChange={(v) => setForm({ ...form, validFrom: v })} w={150} disabled={ro} />
-        <DateInput
-          label="Đến ngày"
-          placeholder="Đến khi có báo giá mới"
-          clearable
-          valueFormat="DD/MM/YYYY"
-          value={form.validTo}
-          onChange={(v) => setForm({ ...form, validTo: v })}
-          w={190}
-          disabled={ro}
-        />
-        <TextInput label="Ghi chú" maxLength={500} value={form.note} onChange={(e) => setForm({ ...form, note: e.currentTarget.value })} style={{ flex: 1, minWidth: 200 }} disabled={ro} />
-      </Group>
-      <Tabs value={tab} onChange={setTab}>
+      <div className="form-head-wrap">
+        <div className="form-head" style={{ marginBottom: 'var(--mantine-spacing-sm)' }}>
+          <IdSelect
+            className="fh-3"
+            label="Nhà cung cấp"
+            required
+            data={carriers.options([form.carrierId])}
+            value={form.carrierId}
+            onChange={(v) => setForm({ ...form, carrierId: v })}
+            disabled={ro}
+            placeholder="Gõ tên hoặc mã để tìm"
+          />
+          <DateField label="Hiệu lực từ" required clearable={false} value={form.validFrom} onChange={(v) => setForm({ ...form, validFrom: v || null })} disabled={ro} />
+          <DateField
+            className="fh-2"
+            label="Đến ngày"
+            placeholder="Đến khi có báo giá mới"
+            value={form.validTo}
+            minDate={form.validFrom ?? undefined}
+            onChange={(v) => setForm({ ...form, validTo: v || null })}
+            disabled={ro}
+          />
+          <TextInput className="fh-2" label="Ghi chú" placeholder="Nhập ghi chú (nếu có)" maxLength={500} value={form.note} onChange={(e) => setForm({ ...form, note: e.currentTarget.value })} disabled={ro} />
+        </div>
+      </div>
+      {/* keepMounted={false}: lưới chỉ dựng khi thẻ hiện ra, đo độ rộng cột theo khung thật (khung ẩn rộng 0) */}
+      <Tabs value={tab} onChange={setTab} keepMounted={false}>
         <Tabs.List>
           <Tabs.Tab value="routes">Thông tin tuyến ({form.routes.length})</Tabs.Tab>
           <Tabs.Tab value="costs">Chi phí ({form.costs.length})</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="routes" pt="sm">
-          <ScrollArea.Autosize mah="52vh" type="auto">
-            <table className="edit-grid">
-              <thead>
-                <tr>
-                  <th style={{ width: 44 }}>STT</th>
-                  <th className="req" style={{ minWidth: 190 }}>Nơi đi</th>
-                  <th className="req" style={{ minWidth: 190 }}>Nơi đến</th>
-                  <th style={{ width: 100 }}>Số km</th>
-                  <th className="req" style={{ width: 130 }}>Tải trọng</th>
-                  <th className="req" style={{ width: 160 }}>Giá cước</th>
-                  {!ro && <th style={{ width: 44 }} />}
-                </tr>
-              </thead>
-              <tbody>
-                {form.routes.map((r, i) => (
-                  <tr key={r.key}>
-                    <td className="ro">{i + 1}</td>
-                    <td>
-                      <IdSelect data={locOpts} value={r.fromLocationId} onChange={(v) => setRoute(r.key, { fromLocationId: v })} disabled={ro} />
-                    </td>
-                    <td>
-                      <IdSelect data={locOpts} value={r.toLocationId} onChange={(v) => setRoute(r.key, { toLocationId: v })} disabled={ro} />
-                    </td>
-                    <td>
-                      <NumberInput min={0} decimalScale={2} value={r.km} onChange={(v) => setRoute(r.key, { km: v })} disabled={ro} />
-                    </td>
-                    <td>
-                      <Autocomplete data={capacities} placeholder="VD: 5T" maxLength={50} value={r.capacity} onChange={(v) => setRoute(r.key, { capacity: v })} disabled={ro} />
-                    </td>
-                    <td>
-                      <NumberInput min={0} decimalScale={2} value={r.price} onChange={(v) => setRoute(r.key, { price: v })} disabled={ro} />
-                    </td>
-                    {!ro && (
-                      <td>
-                        <ActionIcon variant="subtle" color="red" disabled={form.routes.length === 1} onClick={() => setForm({ ...form, routes: form.routes.filter((x) => x.key !== r.key) })}>
-                          <IconTrash size={16} />
-                        </ActionIcon>
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </ScrollArea.Autosize>
-          {!ro && (
-            <Button mt="xs" variant="light" size="xs" leftSection={<IconPlus size={14} />} onClick={() => setForm({ ...form, routes: [...form.routes, newRoute()] })}>
-              Thêm dòng
-            </Button>
-          )}
+          <div>
+            <SheetGrid
+              label="Thông tin tuyến của báo giá"
+              fitRows={10}
+              value={form.routes}
+              onChange={(routes) => setForm({ ...form, routes })}
+              columns={routeColumns}
+              rowKey={(r) => r.key}
+              {...(ro ? { createRow: undefined, duplicateRow: undefined } : { createRow: newRoute, duplicateRow: (r: RouteLine) => ({ ...r, key: nextKey() }) })}
+              empty="Báo giá chưa có tuyến"
+              hint={
+                ro
+                  ? 'Báo giá đã duyệt: chỉ xem, chép được (Ctrl+C) sang Excel.'
+                  : 'Ô vàng bắt buộc. Gõ không dấu để tìm nơi đi, nơi đến; dán từ Excel được (nơi đi, nơi đến theo tên hoặc mã); kéo ô vuông ở góc để điền xuống; chuột phải để chèn, nhân bản, xóa dòng. Tải trọng gõ mới hoặc chọn trong các tải trọng đã có.'
+              }
+            />
+          </div>
         </Tabs.Panel>
         <Tabs.Panel value="costs" pt="sm">
-          <Text size="xs" c="dimmed" mb={6}>
-            Chi phí cấu hình theo chặng (nơi đi → nơi đến của chuyến) và tải trọng: khi chuyến chọn nhà cung cấp, tuyến, tải trọng thì chi phí khớp được tự điền vào phần chi phí phát sinh. Tải trọng để trống: áp mọi tải trọng. Địa điểm dừng không bắt buộc.
-          </Text>
-          <ScrollArea.Autosize mah="48vh" type="auto">
-            <table className="edit-grid">
-              <thead>
-                <tr>
-                  <th style={{ width: 44 }}>STT</th>
-                  <th className="req" style={{ minWidth: 170 }}>Nơi đi</th>
-                  <th className="req" style={{ minWidth: 170 }}>Nơi đến</th>
-                  <th style={{ minWidth: 170 }}>Địa điểm dừng</th>
-                  <th className="req" style={{ minWidth: 190 }}>Loại chi phí</th>
-                  <th style={{ width: 140 }}>Tải trọng</th>
-                  <th style={{ width: 150 }}>Giá</th>
-                  {!ro && <th style={{ width: 44 }} />}
-                </tr>
-              </thead>
-              <tbody>
-                {form.costs.map((c, i) => (
-                  <tr key={c.key}>
-                    <td className="ro">{i + 1}</td>
-                    <td>
-                      <IdSelect data={locOpts} value={c.fromLocationId} onChange={(v) => setCost(c.key, { fromLocationId: v })} disabled={ro} />
-                    </td>
-                    <td>
-                      <IdSelect data={locOpts} value={c.toLocationId} onChange={(v) => setCost(c.key, { toLocationId: v })} disabled={ro} />
-                    </td>
-                    <td>
-                      <IdSelect data={locOpts} value={c.stopLocationId} onChange={(v) => setCost(c.key, { stopLocationId: v })} disabled={ro} />
-                    </td>
-                    <td>
-                      <IdSelect data={costTypes.options([c.costTypeId])} value={c.costTypeId} onChange={(v) => setCost(c.key, { costTypeId: v })} disabled={ro} />
-                    </td>
-                    <td>
-                      <Select
-                        data={capacityOpts(c)}
-                        value={c.capacity}
-                        onChange={(v) => setCost(c.key, { capacity: v })}
-                        clearable
-                        placeholder="Mọi tải trọng"
-                        nothingFoundMessage="Chưa có tuyến cùng nơi đi, nơi đến"
-                        disabled={ro}
-                      />
-                    </td>
-                    <td>
-                      <NumberInput min={0} decimalScale={2} value={c.price} onChange={(v) => setCost(c.key, { price: v })} disabled={ro} />
-                    </td>
-                    {!ro && (
-                      <td>
-                        <ActionIcon variant="subtle" color="red" onClick={() => setForm({ ...form, costs: form.costs.filter((x) => x.key !== c.key) })}>
-                          <IconTrash size={16} />
-                        </ActionIcon>
-                      </td>
-                    )}
-                  </tr>
-                ))}
-                {!form.costs.length && (
-                  <tr>
-                    <td colSpan={8} style={{ textAlign: 'center', color: '#868e96', padding: 12 }}>
-                      Chưa có chi phí
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </ScrollArea.Autosize>
-          {!ro && (
-            <Button
-              mt="xs"
-              variant="light"
-              size="xs"
-              leftSection={<IconPlus size={14} />}
-              onClick={() => {
-                // Gợi ý chặng theo tuyến đầu tiên cho nhanh
-                const first = form.routes[0];
-                setForm({ ...form, costs: [...form.costs, { ...newCost(), fromLocationId: first?.fromLocationId ?? null, toLocationId: first?.toLocationId ?? null }] });
-              }}
-            >
-              Thêm dòng
-            </Button>
-          )}
+          <div>
+            <SheetGrid
+              label="Chi phí của báo giá"
+              fitRows={10}
+              value={form.costs}
+              onChange={(costs) => setForm({ ...form, costs })}
+              columns={costColumns}
+              rowKey={(c) => c.key}
+              {...(ro
+                ? { createRow: undefined, duplicateRow: undefined }
+                : {
+                    createRow: () => ({ ...newCost(), fromLocationId: firstRoute?.fromLocationId ?? null, toLocationId: firstRoute?.toLocationId ?? null }),
+                    duplicateRow: (c: CostLine) => ({ ...c, key: nextKey() }),
+                  })}
+              empty="Chưa có chi phí"
+              hint="Chi phí cấu hình theo chặng (nơi đi → nơi đến của chuyến) và tải trọng: khi chuyến chọn nhà cung cấp, tuyến, tải trọng thì chi phí khớp được tự điền vào phần chi phí phát sinh. Tải trọng để trống: áp mọi tải trọng. Địa điểm dừng không bắt buộc."
+            />
+          </div>
         </Tabs.Panel>
       </Tabs>
       <Group justify="space-between" mt="md">
         <Group gap="xs">
           {!ro && form.id && (
-            <Button variant="light" color="red" leftSection={<IconTrash size={16} />} onClick={() => confirmDelete('báo giá nháp này', () => remove.mutate())} loading={remove.isPending}>
+            <Button variant="default" color="red" leftSection={<IconTrash size={16} />} onClick={() => confirmDelete('báo giá nháp này', () => remove.mutate())} loading={remove.isPending}>
               Xóa báo giá
             </Button>
           )}

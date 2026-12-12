@@ -1,9 +1,9 @@
-import { Button, Group, Select, Text, TextInput } from '@mantine/core';
+import { Button, Group, Text, TextInput } from '@mantine/core';
 import { IconPlus, IconSearch } from '@tabler/icons-react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { DataTable, DateRangeInput, IdSelect, PageHeader, Panel, StatusBadge, type Column } from '../components/ui';
+import { DataTable, DateRangeInput, IdSelect, OptionSelect, PageHeader, Panel, StatusBadge, type Column } from '../components/ui';
 import { api, qs, type Paged } from '../lib/api';
 import { useCatalog } from '../lib/catalogs';
 import { TRIP_STATUS, toOptions } from '../lib/constants';
@@ -103,7 +103,7 @@ export function TripsPage() {
         <Group align="flex-end" wrap="wrap">
           <TextInput label="Mã chuyến, biển số, tài xế, số HĐ" value={f.q} onChange={(e) => setF({ ...f, q: e.currentTarget.value })} onKeyDown={(e) => e.key === 'Enter' && apply()} w={240} />
           <IdSelect label="Nhà cung cấp" data={carriers.options()} value={f.carrierId} onChange={(v) => setF({ ...f, carrierId: v })} w={220} />
-          <Select label="Trạng thái" clearable data={toOptions(TRIP_STATUS)} value={f.status} onChange={(v) => setF({ ...f, status: v })} w={160} />
+          <OptionSelect label="Trạng thái" clearable data={toOptions(TRIP_STATUS)} value={f.status} onChange={(v) => setF({ ...f, status: v })} w={160} />
           <IdSelect label="Nơi đi" data={locations.options()} value={f.fromId} onChange={(v) => setF({ ...f, fromId: v })} w={170} />
           <IdSelect label="Nơi đến" data={locations.options()} value={f.toId} onChange={(v) => setF({ ...f, toId: v })} w={170} />
           <DateRangeInput label="Ngày lập" from={f.dateFrom} to={f.dateTo} onChange={(dateFrom, dateTo) => setF({ ...f, dateFrom, dateTo })} />

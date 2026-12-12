@@ -1,14 +1,18 @@
-import { ActionIcon, Alert, Button, Center, Grid, Group, Loader, NumberInput, ScrollArea, Select, Text, TextInput, Textarea, Tooltip } from '@mantine/core';
-import { DateInput } from '@mantine/dates';
-import { IconArrowLeft, IconCopy, IconDeviceFloppy, IconLock, IconPlus, IconSend, IconTrash } from '@tabler/icons-react';
+import { Alert, Button, Center, Group, Loader, Text, TextInput, Tooltip } from '@mantine/core';
+import { IconArrowLeft, IconDeviceFloppy, IconLock, IconSend, IconTrash } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { IdSelect, PageHeader, Panel, StatusBadge, confirmDelete, notifyError, notifyOk } from '../components/ui';
+import { DateField } from '../components/DateField';
+import { FieldHint } from '../components/FieldHint';
+import { SheetGrid, sheetDate, sheetDecimal, sheetNumber, sheetReadonly, sheetText, type SheetColumn } from '../components/SheetGrid';
+import { sheetCatalog, sheetFixed } from '../components/sheetColumns';
+import { OptionSelect, PageHeader, Panel, StatusBadge, confirmDelete, notifyError, notifyOk } from '../components/ui';
 import { api } from '../lib/api';
 import { useCatalog } from '../lib/catalogs';
 import { BOOKING_STATUS, BOOKING_USER_STATUSES, LINE_STATUS, PRIORITY, TRIP_NEW, TRIP_STATUS, toOptions } from '../lib/constants';
-import { fmtNum, toNum, todayStr } from '../lib/format';
+import { fmtNum, todayStr } from '../lib/format';
+import { useLeaveGuard } from '../lib/leaveGuard';
 import { isDispatcher, useSession } from '../lib/session';
 
 /** Chuyến đang chứa dòng: tối đa một chuyến đã xác nhận (xếp trước), có thể thêm các chuyến Tạo mới */
@@ -49,14 +53,15 @@ interface BookingDetail {
   lines: LineDetail[];
 }
 
+/** Một dòng của lưới Chi tiết giao nhận */
 interface Line {
   key: number;
   id?: number;
   fromLocationId: number | null;
   toLocationId: number | null;
-  packages: number | string;
-  weightKg: number | string;
-  volumeM3: number | string;
+  packages: number | null;
+  weightKg: number | null;
+  volumeM3: number | null;
   customerId: number | null;
   priority: number | null;
   readyDate: string | null;
@@ -76,14 +81,14 @@ interface Form {
 }
 
 let seq = 1;
-/** Dòng mới: nơi đi, nơi đến, khách hàng, ngày theo dòng trên cho nhanh; mức độ ưu tiên theo header */
+/** Dòng mới: nơi đi, nơi đến, khách hàng, ngày, người nhận theo dòng cuối cho nhanh; mức độ ưu tiên theo header */
 const emptyLine = (prev: Line | undefined, priority: number | null): Line => ({
   key: seq++,
   fromLocationId: prev?.fromLocationId ?? null,
   toLocationId: prev?.toLocationId ?? null,
-  packages: '',
-  weightKg: '',
-  volumeM3: '',
+  packages: null,
+  weightKg: null,
+  volumeM3: null,
   customerId: prev?.customerId ?? null,
   priority,
   readyDate: prev?.readyDate ?? null,
@@ -93,6 +98,7 @@ const emptyLine = (prev: Line | undefined, priority: number | null): Line => ({
 });
 
 const prioOptions = toOptions(PRIORITY);
+const sum = (lines: Line[], k: 'packages' | 'weightKg' | 'volumeM3') => lines.reduce((s, l) => s + (l[k] ?? 0), 0);
 
 export function BookingEditorPage() {
   const { id } = useParams();
@@ -100,12 +106,16 @@ export function BookingEditorPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const user = useSession((s) => s.user);
+  const dispatcher = isDispatcher(user);
   const locations = useCatalog('locations');
   const customers = useCatalog('customers');
 
   const detail = useQuery({ queryKey: ['booking', bookingId], queryFn: () => api<BookingDetail>(`/bookings/${bookingId}`), enabled: !!bookingId });
   const d = detail.data;
   const [form, setForm] = useState<Form | null>(bookingId ? null : { requestDate: todayStr(), priority: 2, status: 1, phone: user?.phone ?? '', note: '', lines: [emptyLine(undefined, 2)] });
+  // Đã sửa từ lúc mở hoặc lưu gần nhất: rời màn, tải lại trang thì hỏi lại (như MES)
+  const [dirty, setDirty] = useState(false);
+  useLeaveGuard(dirty);
 
   useEffect(() => {
     if (!d) return;
@@ -117,11 +127,64 @@ export function BookingEditorPage() {
       note: d.note ?? '',
       lines: d.lines.map((l) => ({ ...l, key: seq++, receiverName: l.receiverName ?? '', receiverPhone: l.receiverPhone ?? '' })),
     });
+    setDirty(false);
   }, [d]);
 
   const canEdit = !d || d.canEdit;
   const locked = !!d?.locked;
   const linesEditable = canEdit && !locked;
+  const edit = (patch: Partial<Form>) => {
+    setForm((f) => (f ? { ...f, ...patch } : f));
+    setDirty(true);
+  };
+
+  // Cột của lưới chỉ dựng lại khi danh mục hoặc quyền sửa đổi, không theo từng phím gõ (lưới xử lý lại cả lưới khi cột đổi)
+  const columns = useMemo<SheetColumn<Line>[]>(() => {
+    const ro = !linesEditable;
+    const cols: SheetColumn<Line>[] = [
+      sheetCatalog<Line>('fromLocationId', 'Nơi đi', locations, { required: true, disabled: ro }),
+      sheetCatalog<Line>('toLocationId', 'Nơi đến', locations, { required: true, disabled: ro }),
+      sheetNumber<Line>('packages', 'Số kiện', { disabled: ro, minWidth: 90 }),
+      sheetDecimal<Line>('weightKg', 'Trọng lượng (kg)', { decimals: 3, disabled: ro, minWidth: 120 }),
+      sheetDecimal<Line>('volumeM3', 'Số khối (m³)', { decimals: 3, disabled: ro, minWidth: 110 }),
+      sheetCatalog<Line>('customerId', 'Khách hàng', customers, { required: true, disabled: ro, minWidth: 200 }),
+      sheetFixed<Line>('priority', 'Mức độ ưu tiên', prioOptions, { disabled: ro, minWidth: 130 }),
+      sheetDate<Line>('readyDate', 'Ngày xong hàng', { disabled: ro }),
+      sheetDate<Line>('expectedDate', 'Ngày mong muốn hàng về', { disabled: ro, minWidth: 130 }),
+      sheetText<Line>('receiverName', 'Người nhận hàng', { disabled: ro, minWidth: 150 }),
+      sheetText<Line>('receiverPhone', 'SĐT người nhận', { disabled: ro, minWidth: 120 }),
+    ];
+    if (!bookingId) return cols;
+    return [
+      ...cols,
+      // Cột hệ thống điền nằm cuối, chỉ xem (xám)
+      sheetReadonly<Line>('Trạng thái', (r) => <StatusBadge map={LINE_STATUS} value={r.status ?? null} />, (r) => (r.status ? (LINE_STATUS[r.status]?.label ?? null) : null), {
+        minWidth: 140,
+      }),
+      sheetReadonly<Line>(
+        'Chuyến',
+        (r) => (
+          <Group gap={6} wrap="nowrap">
+            {(r.trips ?? []).map((t) => {
+              const text = `${t.code}${t.status === TRIP_NEW ? ' (nháp)' : ''}`;
+              const tip = `Chuyến ${TRIP_STATUS[t.status]?.label ?? ''}${t.status === TRIP_NEW ? ': chưa xác nhận' : ''}`;
+              return dispatcher ? (
+                <Text key={t.id} component={Link} to={`/trips/${t.id}`} size="sm" c={t.status === TRIP_NEW ? 'dimmed' : 'blue'} title={tip}>
+                  {text}
+                </Text>
+              ) : (
+                <Text key={t.id} size="sm" c={t.status === TRIP_NEW ? 'dimmed' : undefined} title={tip} span>
+                  {text}
+                </Text>
+              );
+            })}
+          </Group>
+        ),
+        (r) => (r.trips ?? []).map((t) => t.code).join(', ') || null,
+        { minWidth: 130 },
+      ),
+    ];
+  }, [linesEditable, locations, customers, bookingId, dispatcher]);
 
   const save = useMutation({
     mutationFn: async (status: number) => {
@@ -129,14 +192,14 @@ export function BookingEditorPage() {
       if (!form.requestDate) throw new Error('Chưa nhập ngày yêu cầu.');
       if (!form.lines.length) throw new Error('Vui lòng thêm chi tiết giao nhận.');
       const lines = form.lines.map((l, i) => {
-        if (!l.fromLocationId || !l.toLocationId || !l.customerId) throw new Error(`Chi tiết giao nhận dòng ${i + 1}: nhập đủ nơi đi, nơi đến, khách hàng.`);
+        if (!l.fromLocationId || !l.toLocationId || !l.customerId) throw new Error(`Chi tiết giao nhận dòng ${i + 1}: nhập đủ nơi đi, nơi đến, khách hàng (ô vàng).`);
         return {
           id: l.id,
           fromLocationId: l.fromLocationId,
           toLocationId: l.toLocationId,
-          packages: Math.round(toNum(l.packages) ?? 0),
-          weightKg: toNum(l.weightKg) ?? 0,
-          volumeM3: toNum(l.volumeM3) ?? 0,
+          packages: l.packages ?? 0,
+          weightKg: l.weightKg ?? 0,
+          volumeM3: l.volumeM3 ?? 0,
           customerId: l.customerId,
           priority: l.priority,
           readyDate: l.readyDate,
@@ -153,6 +216,7 @@ export function BookingEditorPage() {
       return api<{ id: number; code: string }>('/bookings', { method: 'POST', body });
     },
     onSuccess: (created) => {
+      setDirty(false);
       notifyOk(created ? `Đã tạo yêu cầu ${created.code}.` : 'Đã lưu.');
       void qc.invalidateQueries({ queryKey: ['bookings'] });
       void qc.invalidateQueries({ queryKey: ['dashboard'] });
@@ -165,6 +229,7 @@ export function BookingEditorPage() {
   const remove = useMutation({
     mutationFn: () => api(`/bookings/${bookingId}`, { method: 'DELETE' }),
     onSuccess: () => {
+      setDirty(false);
       notifyOk('Đã xóa yêu cầu.');
       void qc.invalidateQueries({ queryKey: ['bookings'] });
       navigate('/bookings');
@@ -187,20 +252,12 @@ export function BookingEditorPage() {
     );
   }
 
-  const setLine = (key: number, patch: Partial<Line>) => setForm({ ...form, lines: form.lines.map((l) => (l.key === key ? { ...l, ...patch } : l)) });
   /** Đổi ưu tiên ở header: dòng đang theo ưu tiên cũ của header (hoặc trống) đổi theo; dòng đã chọn khác giữ nguyên */
   const setHeaderPriority = (priority: number | null) => {
     const prev = form.priority;
-    setForm({
-      ...form,
-      priority,
-      lines: linesEditable ? form.lines.map((l) => (l.priority === prev || l.priority === null ? { ...l, priority } : l)) : form.lines,
-    });
+    edit({ priority, lines: linesEditable ? form.lines.map((l) => (l.priority === prev || l.priority === null ? { ...l, priority } : l)) : form.lines });
   };
   const statusOptions = toOptions(BOOKING_STATUS, BOOKING_USER_STATUSES.includes(form.status) ? BOOKING_USER_STATUSES : [form.status]);
-  const locOpts = locations.options(form.lines.flatMap((l) => [l.fromLocationId, l.toLocationId]));
-  const custOpts = customers.options(form.lines.map((l) => l.customerId));
-  const total = (k: 'packages' | 'weightKg' | 'volumeM3') => form.lines.reduce((s, l) => s + (toNum(l[k]) ?? 0), 0);
 
   return (
     <>
@@ -213,7 +270,7 @@ export function BookingEditorPage() {
               Danh sách
             </Button>
             {d && canEdit && !locked && (
-              <Button variant="light" color="red" leftSection={<IconTrash size={16} />} onClick={() => confirmDelete(`yêu cầu ${d.code}`, () => remove.mutate())}>
+              <Button variant="default" color="red" leftSection={<IconTrash size={16} />} onClick={() => confirmDelete(`yêu cầu ${d.code}`, () => remove.mutate())}>
                 Xóa
               </Button>
             )}
@@ -235,7 +292,7 @@ export function BookingEditorPage() {
       {locked && (
         <Alert color="blue" icon={<IconLock size={18} />} mb="md">
           Yêu cầu đã được xếp chuyến: chi tiết giao nhận và trạng thái do chuyến vận chuyển quản lý. Chỉ sửa được mức độ ưu tiên, số điện thoại, ghi chú.
-          {isDispatcher(user) && ' Muốn đổi chi tiết, hãy gỡ dòng khỏi chuyến trước.'}
+          {dispatcher && ' Muốn đổi chi tiết, hãy gỡ dòng khỏi chuyến trước.'}
         </Alert>
       )}
       {!canEdit && (
@@ -244,184 +301,77 @@ export function BookingEditorPage() {
         </Alert>
       )}
       <Panel title="Thông tin chung">
-        <Grid>
-          <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-            <TextInput label="Mã yêu cầu" value={d?.code ?? '(Tự động)'} disabled />
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-            <TextInput label="Người yêu cầu" value={d?.requesterName ?? user?.fullName ?? ''} disabled />
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-            <DateInput label="Ngày yêu cầu" required valueFormat="DD/MM/YYYY" value={form.requestDate} onChange={(v) => setForm({ ...form, requestDate: v })} disabled={!linesEditable} />
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-            <Select
-              label="Mức độ ưu tiên"
-              clearable
-              data={prioOptions}
-              value={form.priority ? String(form.priority) : null}
-              onChange={(v) => setHeaderPriority(v ? Number(v) : null)}
-              disabled={!canEdit}
-              description={linesEditable ? 'Đổi ở đây thì các dòng đang theo header đổi theo' : undefined}
-            />
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-            <Select
-              label="Trạng thái"
-              data={statusOptions}
-              value={String(form.status)}
-              onChange={(v) => v && setForm({ ...form, status: Number(v) })}
-              disabled={!linesEditable}
-              allowDeselect={false}
-              description={locked ? 'Cập nhật theo chuyến vận chuyển' : undefined}
-            />
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-            <TextInput label="Số điện thoại" maxLength={30} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.currentTarget.value })} disabled={!canEdit} />
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, md: 6 }}>
-            <Textarea label="Ghi chú" autosize minRows={1} maxRows={4} maxLength={1000} value={form.note} onChange={(e) => setForm({ ...form, note: e.currentTarget.value })} disabled={!canEdit} />
-          </Grid.Col>
-        </Grid>
+        {/* Đầu phiếu như MES: lưới 8 cột thẳng hàng, ô theo thứ tự nhập; ô do hệ thống điền (mã, người yêu cầu) xám, chỉ đọc */}
+        <div className="form-head-wrap">
+          <div className="form-head">
+            <TextInput label="Mã yêu cầu" value={d?.code ?? ''} placeholder="Tự sinh khi lưu" readOnly className="field-readonly" />
+            <DateField label="Ngày yêu cầu" required clearable={false} value={form.requestDate} onChange={(v) => edit({ requestDate: v || null })} disabled={!linesEditable} />
+            <FieldHint hint={linesEditable ? 'Đổi ở đây thì các dòng chi tiết đang theo mức của đầu phiếu đổi theo; dòng đã chọn mức khác giữ nguyên.' : undefined}>
+              <OptionSelect label="Mức độ ưu tiên" clearable data={prioOptions} value={form.priority ? String(form.priority) : null} onChange={(v) => setHeaderPriority(v ? Number(v) : null)} disabled={!canEdit} />
+            </FieldHint>
+            <FieldHint hint={locked ? 'Cập nhật theo chuyến vận chuyển.' : 'Tạo mới: còn sửa. Chờ xác nhận: gửi cho điều phối xếp chuyến.'}>
+              <OptionSelect className="fh-2" label="Trạng thái" data={statusOptions} value={String(form.status)} onChange={(v) => v && edit({ status: Number(v) })} disabled={!linesEditable} />
+            </FieldHint>
+            <TextInput label="Số điện thoại" maxLength={30} value={form.phone} onChange={(e) => edit({ phone: e.currentTarget.value })} disabled={!canEdit} />
+            <TextInput className="fh-2 field-readonly" label="Người yêu cầu" value={d?.requesterName ?? user?.fullName ?? ''} readOnly />
+            <TextInput className="fh-all" label="Ghi chú" placeholder="Nhập ghi chú (nếu có)" maxLength={1000} value={form.note} onChange={(e) => edit({ note: e.currentTarget.value })} disabled={!canEdit} />
+          </div>
+        </div>
       </Panel>
-      <Panel
-        title="Chi tiết giao nhận"
-        right={
-          linesEditable && (
-            <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} onClick={() => setForm({ ...form, lines: [...form.lines, emptyLine(form.lines[form.lines.length - 1], form.priority)] })}>
-              Thêm dòng
-            </Button>
-          )
-        }
-      >
-        <ScrollArea type="auto" offsetScrollbars>
-          <table className="edit-grid">
-            <thead>
-              <tr>
-                <th style={{ width: 44 }}>STT</th>
-                <th className="req" style={{ minWidth: 170 }}>Nơi đi</th>
-                <th className="req" style={{ minWidth: 170 }}>Nơi đến</th>
-                <th style={{ width: 90 }}>Số kiện</th>
-                <th style={{ width: 120 }}>Trọng lượng (kg)</th>
-                <th style={{ width: 110 }}>Số khối (m³)</th>
-                <th className="req" style={{ minWidth: 220 }}>Khách hàng</th>
-                <th style={{ width: 130 }}>Mức độ ưu tiên</th>
-                <th style={{ width: 140 }}>Ngày xong hàng</th>
-                <th style={{ width: 140 }}>Ngày mong muốn hàng về</th>
-                <th style={{ minWidth: 160 }}>Người nhận hàng</th>
-                <th style={{ width: 130 }}>SĐT người nhận</th>
-                {d && <th style={{ width: 150 }}>Trạng thái</th>}
-                {d && <th style={{ minWidth: 130 }}>Chuyến</th>}
-                {linesEditable && <th style={{ width: 70 }} />}
-              </tr>
-            </thead>
-            <tbody>
-              {form.lines.map((l, i) => (
-                <tr key={l.key}>
-                  <td className="ro">{i + 1}</td>
-                  <td>
-                    <IdSelect data={locOpts} value={l.fromLocationId} onChange={(v) => setLine(l.key, { fromLocationId: v })} disabled={!linesEditable} />
-                  </td>
-                  <td>
-                    <IdSelect data={locOpts} value={l.toLocationId} onChange={(v) => setLine(l.key, { toLocationId: v })} disabled={!linesEditable} />
-                  </td>
-                  <td>
-                    <NumberInput min={0} decimalScale={0} allowDecimal={false} value={l.packages} onChange={(v) => setLine(l.key, { packages: v })} disabled={!linesEditable} />
-                  </td>
-                  <td>
-                    <NumberInput min={0} decimalScale={3} value={l.weightKg} onChange={(v) => setLine(l.key, { weightKg: v })} disabled={!linesEditable} />
-                  </td>
-                  <td>
-                    <NumberInput min={0} decimalScale={3} value={l.volumeM3} onChange={(v) => setLine(l.key, { volumeM3: v })} disabled={!linesEditable} />
-                  </td>
-                  <td>
-                    <IdSelect data={custOpts} value={l.customerId} onChange={(v) => setLine(l.key, { customerId: v })} disabled={!linesEditable} />
-                  </td>
-                  <td>
-                    <Select clearable data={prioOptions} value={l.priority ? String(l.priority) : null} onChange={(v) => setLine(l.key, { priority: v ? Number(v) : null })} disabled={!linesEditable} />
-                  </td>
-                  <td>
-                    <DateInput valueFormat="DD/MM/YYYY" clearable value={l.readyDate} onChange={(v) => setLine(l.key, { readyDate: v })} disabled={!linesEditable} />
-                  </td>
-                  <td>
-                    <DateInput valueFormat="DD/MM/YYYY" clearable value={l.expectedDate} onChange={(v) => setLine(l.key, { expectedDate: v })} disabled={!linesEditable} />
-                  </td>
-                  <td>
-                    <TextInput maxLength={150} value={l.receiverName} onChange={(e) => setLine(l.key, { receiverName: e.currentTarget.value })} disabled={!linesEditable} />
-                  </td>
-                  <td>
-                    <TextInput maxLength={30} value={l.receiverPhone} onChange={(e) => setLine(l.key, { receiverPhone: e.currentTarget.value })} disabled={!linesEditable} />
-                  </td>
-                  {d && (
-                    <td className="ro">
-                      <StatusBadge map={LINE_STATUS} value={l.status ?? null} />
-                    </td>
-                  )}
-                  {d && (
-                    <td className="ro">
-                      <Group gap={6} wrap="nowrap">
-                        {(l.trips ?? []).map((t) => (
-                          <Tooltip key={t.id} label={`Chuyến ${TRIP_STATUS[t.status]?.label ?? ''}${t.status === TRIP_NEW ? ': chưa xác nhận' : ''}`}>
-                            {isDispatcher(user) ? (
-                              <Text component={Link} to={`/trips/${t.id}`} size="sm" c={t.status === TRIP_NEW ? 'dimmed' : 'blue'}>
-                                {t.code}
-                                {t.status === TRIP_NEW ? ' (nháp)' : ''}
-                              </Text>
-                            ) : (
-                              <Text size="sm" c={t.status === TRIP_NEW ? 'dimmed' : undefined}>
-                                {t.code}
-                                {t.status === TRIP_NEW ? ' (nháp)' : ''}
-                              </Text>
-                            )}
-                          </Tooltip>
-                        ))}
-                      </Group>
-                    </td>
-                  )}
-                  {linesEditable && (
-                    <td>
-                      <Group gap={2} wrap="nowrap">
-                        <Tooltip label="Nhân bản dòng">
-                          <ActionIcon
-                            variant="subtle"
-                            onClick={() => {
-                              const copy = { ...l, key: seq++, id: undefined, status: undefined, trips: [] };
-                              const lines = [...form.lines];
-                              lines.splice(i + 1, 0, copy);
-                              setForm({ ...form, lines });
-                            }}
-                          >
-                            <IconCopy size={16} />
-                          </ActionIcon>
-                        </Tooltip>
-                        <ActionIcon variant="subtle" color="red" onClick={() => setForm({ ...form, lines: form.lines.filter((x) => x.key !== l.key) })}>
-                          <IconTrash size={16} />
-                        </ActionIcon>
-                      </Group>
-                    </td>
-                  )}
-                </tr>
-              ))}
-              {!form.lines.length && (
-                <tr>
-                  <td colSpan={15} style={{ textAlign: 'center', color: '#868e96', padding: 12 }}>
-                    Chưa có dòng nào. Bấm Thêm dòng.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-            <tfoot>
-              <tr>
-                <td colSpan={3}>Tổng cộng</td>
-                <td className="num">{fmtNum(total('packages'))}</td>
-                <td className="num">{fmtNum(total('weightKg'))}</td>
-                <td className="num">{fmtNum(total('volumeM3'))}</td>
-                <td colSpan={d ? 9 : 7} />
-              </tr>
-            </tfoot>
-          </table>
-        </ScrollArea>
+      <Panel title={`Chi tiết giao nhận (${form.lines.length})`}>
+        <div>
+          {linesEditable ? (
+            <SheetGrid
+              label="Chi tiết giao nhận"
+              fitRows={14}
+              value={form.lines}
+              onChange={(lines) => edit({ lines })}
+              columns={columns}
+              rowKey={(l) => l.key}
+              createRow={() => emptyLine(form.lines[form.lines.length - 1], form.priority)}
+              duplicateRow={(l) => ({ ...l, key: seq++, id: undefined, status: undefined, trips: [] })}
+              frozen={2}
+              footer={<Totals lines={form.lines} />}
+              hint={
+                <>
+                  Ô vàng bắt buộc. Ô chọn: bấm vào ô rồi gõ tên hoặc mã (không cần dấu), Enter chọn. Dán từ Excel: chọn ô đầu rồi Ctrl+V (nơi đi, khách hàng dán theo tên
+                  hoặc mã). Kéo ô vuông nhỏ ở góc vùng chọn để điền xuống; chuột phải để chèn, nhân bản, xóa dòng. Ngày gõ dd/mm/yyyy.
+                </>
+              }
+            />
+          ) : (
+            <SheetGrid
+              label="Chi tiết giao nhận"
+              fitRows={14}
+              value={form.lines}
+              onChange={() => undefined}
+              columns={columns}
+              rowKey={(l) => l.key}
+              frozen={2}
+              empty="Yêu cầu chưa có dòng chi tiết."
+              footer={<Totals lines={form.lines} />}
+              hint="Chỉ xem: chép được ra Excel (chọn vùng rồi Ctrl+C)."
+            />
+          )}
+        </div>
       </Panel>
     </>
+  );
+}
+
+/** Tổng số kiện, trọng lượng, số khối của các dòng đang nhập, cộng lại mỗi phím gõ */
+function Totals({ lines }: { lines: Line[] }) {
+  return (
+    <div className="sheet-totals" aria-live="polite">
+      <span>
+        Tổng số kiện <output>{fmtNum(sum(lines, 'packages'))}</output>
+      </span>
+      <span>
+        Tổng trọng lượng (kg) <output>{fmtNum(sum(lines, 'weightKg'))}</output>
+      </span>
+      <span>
+        Tổng số khối (m³) <output>{fmtNum(sum(lines, 'volumeM3'))}</output>
+      </span>
+    </div>
   );
 }

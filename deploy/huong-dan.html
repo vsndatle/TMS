@@ -54,6 +54,7 @@
   td { border-top: 1px solid var(--line); padding: 8px 6px; vertical-align: top; }
   td:first-child { width: 34%; }
   .dirs td:first-child { font-weight: 600; }
+  td > ol { margin: 0; padding-left: 20px; }
   details { margin-top: 8px; }
   summary { cursor: pointer; color: var(--brand-ink); font-weight: 600; }
 </style>
@@ -72,6 +73,27 @@
     <a href="#phien-ban"><b>4. Phiên bản, quay về bản cũ</b><span>Xem đang chạy bản nào, lùi khi bản mới lỗi</span></a>
     <a href="#su-co"><b>5. Khi có vấn đề</b><span>Script báo lỗi, cảnh báo thì làm gì</span></a>
   </nav>
+
+  <section id="tom-tat">
+    <h2>Tóm tắt</h2>
+    <p>Hai việc cần làm. Lệnh và giải thích từng bước ở mục 1 và mục 2.</p>
+    <table>
+      <tr><td><b>Triển khai lần đầu</b><br><span class="muted">một lần, khoảng 30–60 phút</span></td>
+        <td><ol>
+          <li>Quản trị CSDL tạo database <code>TMS_VSN</code> và login <code>tms_app</code>.</li>
+          <li>Quản trị tạo tài khoản Linux <code>tms</code> và thư mục <code>/opt/tms</code>. Tài khoản tms tạo deploy key, rồi <code>git clone</code> repo về <code>/opt/tms/src</code>.</li>
+          <li>Chạy <code>bash deploy/install-linux.sh --root /opt/tms/run --deploy</code>, nhập thông tin SQL Server và mật khẩu admin. Script tự build và chạy web.</li>
+          <li>Mở cổng 8088, cài tự chạy khi khởi động máy, kiểm tra, đưa database vào lịch sao lưu.</li>
+        </ol></td></tr>
+      <tr><td><b>Mỗi lần có code mới</b><br><span class="muted">vài phút; web thường không dừng</span></td>
+        <td><ol>
+          <li>Máy dev: kiểm tra, commit, push lên nhánh <code>main</code>.</li>
+          <li>Máy chủ: xem bản mới có đổi database không. Có thì <b>sao lưu trước</b> và làm ngoài giờ.</li>
+          <li>Máy chủ: chạy <code>node deploy/deploy.cjs --root /opt/tms/run</code>. Thấy dòng <code>Đang chạy: ...</code> là xong.</li>
+          <li>Bản mới lỗi thì quay về bản trước bằng <code>--rollback</code> (mục 4).</li>
+        </ol></td></tr>
+    </table>
+  </section>
 
   <section id="hai-thu-muc">
     <h2>Hai thư mục trên máy chủ</h2>
@@ -181,9 +203,8 @@ bash deploy/install-linux.sh --root /opt/tms/run --deploy</pre><button type="but
           <tr><td><code>Login SQL Server của TMS [tms_app]</code></td><td>Enter.</td></tr>
           <tr><td><code>Mật khẩu login SQL Server</code></td><td>Mật khẩu của <code>tms_app</code> ở bước 3. Gõ hai lần, màn hình không hiện chữ.</td></tr>
           <tr><td><code>Mật khẩu ban đầu của tài khoản admin</code></td><td>Tự đặt, ít nhất 8 ký tự, gõ hai lần. Dùng để đăng nhập lần đầu ở bước 8.</td></tr>
-          <tr><td><code>Chạy migrate rồi khởi động bản mới. Đã sao lưu database TMS chưa? (y/N)</code></td><td>Database mới tạo, chưa có dữ liệu: gõ <code>y</code>, Enter.</td></tr>
         </table>
-        Script build vài phút, tạo bảng trong <code>TMS_VSN</code>, tạo tài khoản <code>admin</code>, chạy web. Thấy dòng <code>Đang chạy: ...</code> là xong.
+        Sau đó script tự chạy tiếp, không hỏi thêm. Dòng <code>Chưa có bản nào chạy theo cách này để so migration: coi như có migration mới.</code> là bình thường ở lần đầu. Script build vài phút, tạo bảng trong <code>TMS_VSN</code>, tạo tài khoản <code>admin</code>, chạy web. Thấy dòng <code>Đang chạy: ...</code> là xong.
         <div class="note">
           <ul>
             <li>SQL Server dùng instance có tên (ví dụ <code>SQLEXPRESS</code>) hoặc cổng khác 1433: chạy lệnh trên <b>không có</b> <code>--deploy</code>, sửa <code>DB_INSTANCE</code> hoặc <code>DB_PORT</code> trong file cấu hình (<a href="#cau-hinh">mục 3</a>), rồi chạy <code>node deploy/deploy.cjs --root /opt/tms/run</code>.</li>
@@ -253,25 +274,48 @@ tail -n 30 /opt/tms/run/logs/tms-error.log</pre><button type="button">Chép</but
     <p>Làm mỗi lần có bản mới. Không tự dừng pm2, không tự chạy <code>git pull</code>, <code>npm ci</code>, build: script làm hết.</p>
     <ol class="steps">
       <li>
-        <b>Commit, push <span class="who">Máy dev</span></b>
-        Người viết code commit rồi push lên nhánh <code>main</code>:
-        <div class="cmd"><pre>git push</pre><button type="button">Chép</button></div>
-        Script trên máy chủ chỉ đưa lên những gì đã push.
+        <b>Kiểm tra, commit, push <span class="who">Máy dev</span></b>
+        Người viết code mở PowerShell trong thư mục mã nguồn TMS, chạy lần lượt, lệnh nào cũng phải không báo lỗi:
+        <div class="cmd"><pre>npm run typecheck
+npm run lint
+npm test
+npm run build</pre><button type="button">Chép</button></div>
+        Rồi commit, push lên nhánh <code>main</code>. Nội dung commit ghi rõ thay đổi: nó hiện ở dòng <code>Đang chạy: ...</code> trên máy chủ.
+        <div class="cmd"><pre>git add -A
+git commit -m "&lt;nội dung thay đổi&gt;"
+git push</pre><button type="button">Chép</button></div>
+        Máy chủ chỉ lấy những gì <b>đã push</b> lên <code>main</code>.
+        <details>
+          <summary>Người viết code: khi bản mới đổi cấu trúc database</summary>
+          <ul>
+            <li>Thêm file migration số kế tiếp trong <code>backend/migrations/TMS/</code>, ví dụ <code>0004_&lt;tên&gt;.sql</code>. <b>Không sửa</b> file đã chạy trên máy chủ: máy chủ không chạy lại file cũ, sửa thì database máy chủ lệch với code.</li>
+            <li>Nên chỉ thêm bảng, thêm cột (cột mới cho phép NULL hoặc có DEFAULT), không xóa hay đổi tên cột đang dùng. Như vậy quay về bản trước (<a href="#phien-ban">mục 4</a>) vẫn chạy được, và người vận hành có thể dùng <code>--online-migrate</code>.</li>
+            <li>Báo người vận hành bản này có đổi database không, và có dùng <code>--online-migrate</code> được không.</li>
+          </ul>
+        </details>
       </li>
       <li>
-        <b>Chạy một lệnh trên máy chủ</b>
+        <b>Xem bản mới có đổi database không</b>
+        Vào máy chủ, chuyển sang tài khoản tms:
         <div class="cmd"><pre>ssh &lt;tài khoản quản trị&gt;@10.0.0.136
 sudo -iu tms</pre><button type="button">Chép</button></div>
         <div class="cmd"><pre>cd /opt/tms/src
-node deploy/deploy.cjs --root /opt/tms/run</pre><button type="button">Chép</button></div>
-        Script tự lấy code mới, cài gói, build trong thư mục bản mới (web vẫn chạy bản cũ), chạy migrate nếu có, rồi chuyển web sang bản mới.
+git fetch
+git log --oneline HEAD..origin/main
+git diff --name-only HEAD origin/main -- backend/migrations</pre><button type="button">Chép</button></div>
+        <ul>
+          <li><code>git log</code> liệt kê các commit sắp lên. Không in gì: chưa có code mới, người viết code chưa push.</li>
+          <li>Lệnh cuối <b>không in gì</b>: bản mới không đổi database, web không dừng, làm lúc nào cũng được. Sang bước 3.</li>
+          <li>Lệnh cuối <b>in tên file</b> (ví dụ <code>backend/migrations/TMS/0004_....sql</code>): bản mới đổi database. Sao lưu <code>TMS_VSN</code> trước (lệnh ở bước 10 mục 1) và nên làm ngoài giờ.</li>
+        </ul>
+        <div class="note"><b>Script không hỏi lại việc sao lưu:</b> chạy lệnh ở bước 3 là script cập nhật database luôn. Bản có đổi database thì web dừng trong lúc cập nhật, thường vài giây đến một phút; cuối cùng script in <code>Thời gian web gián đoạn: khoảng ... giây</code>.<br>
+          Người viết code báo bản này <b>chỉ thêm bảng, thêm cột</b> thì thêm <code>--online-migrate</code> vào cuối lệnh ở bước 3: web không dừng. Vẫn sao lưu trước.</div>
       </li>
       <li>
-        <b>Nếu script hỏi "Đã sao lưu database TMS chưa?"</b>
-        Nghĩa là bản mới có thay đổi database: script in danh sách dưới dòng <code>Migration mới:</code>, ví dụ <code>0003_....sql</code>. Sao lưu <code>TMS_VSN</code> (lệnh ở bước 10 mục 1) rồi gõ <code>y</code>, Enter.
-        <div class="note">Câu hỏi bắt đầu bằng <code>Bản cũ sẽ DỪNG trong lúc migrate</code>: web dừng trong lúc cập nhật database, thường vài giây đến một phút; script in <code>Thời gian web gián đoạn: khoảng ... giây</code>. Nên làm ngoài giờ.<br>
-          Người viết code báo bản này <b>chỉ thêm bảng, thêm cột</b> thì thêm <code>--online-migrate</code> vào cuối lệnh ở bước 2: web không dừng (script vẫn hỏi sao lưu).</div>
-        Không hỏi gì thì web không dừng chút nào.
+        <b>Chạy lệnh triển khai</b>
+        Vẫn ở <code>/opt/tms/src</code>, tài khoản tms:
+        <div class="cmd"><pre>node deploy/deploy.cjs --root /opt/tms/run</pre><button type="button">Chép</button></div>
+        Script tự lấy code mới, cài gói, build trong thư mục bản mới (web vẫn chạy bản cũ). Có thay đổi database thì in danh sách dưới dòng <code>Migration mới:</code>, dừng bản cũ, cập nhật database. Cuối cùng chuyển web sang bản mới và kiểm web chạy được.
       </li>
       <li>
         <b>Xong</b>
@@ -379,7 +423,7 @@ node deploy/deploy.cjs --root /opt/tms/run --rollback</pre><button type="button"
         <li>gõ <code>n</code> để hủy, hỏi người viết code bản trước có chạy được với database hiện tại không;</li>
         <li>muốn lùi hẳn thì phải phục hồi bản sao lưu <code>TMS_VSN</code> chụp trước lần triển khai đó, dữ liệu nhập sau lúc sao lưu sẽ mất. Làm cùng người viết code.</li>
       </ul>
-      Vì vậy: khi script hỏi <code>Đã sao lưu database TMS chưa?</code> thì sao lưu thật, và kiểm kỹ ngay sau khi lên bản mới.</div>
+      Vì vậy: bản có đổi database thì sao lưu thật trước khi triển khai (<a href="#cap-nhat">mục 2</a>, bước 2), và kiểm kỹ ngay sau khi lên bản mới.</div>
 
     <h3>Số bản được giữ</h3>
     Mặc định giữ <b>3 bản</b> đã chạy được, bản cũ hơn bị xóa ở lần triển khai sau. Muốn giữ nhiều hơn thì thêm <code>--keep 5</code> vào lệnh ở <a href="#cap-nhat">mục 2</a>, <b>lần nào cũng thêm</b>: lần nào thiếu thì lần đó dọn về 3 bản.

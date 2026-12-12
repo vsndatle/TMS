@@ -1,9 +1,9 @@
-import { Button, Group, Select, Text, TextInput } from '@mantine/core';
+import { Button, Group, Text, TextInput } from '@mantine/core';
 import { IconFileSpreadsheet, IconSearch } from '@tabler/icons-react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { DataTable, DateRangeInput, IdSelect, PageHeader, Panel, StatusBadge, notifyError, type Column } from '../components/ui';
+import { DataTable, DateRangeInput, IdSelect, OptionSelect, PageHeader, Panel, StatusBadge, notifyError, type Column } from '../components/ui';
 import { api, download, qs, type Paged } from '../lib/api';
 import { useCatalog } from '../lib/catalogs';
 import { LINE_STATUS, PRIORITY, toOptions } from '../lib/constants';
@@ -179,7 +179,7 @@ export function BookingDetailReportPage() {
           {range('readyFrom', 'readyTo', 'Ngày xong hàng')}
           {range('expectedFrom', 'expectedTo', 'Ngày mong muốn hàng về')}
           <IdSelect label="Nhà cung cấp" data={carriers.options()} value={f.carrierId} onChange={(v) => setF({ ...f, carrierId: v })} w={200} />
-          <Select label="Trạng thái dòng" clearable data={toOptions(LINE_STATUS)} value={f.status} onChange={(v) => setF({ ...f, status: v })} w={170} />
+          <OptionSelect label="Trạng thái dòng" clearable data={toOptions(LINE_STATUS)} value={f.status} onChange={(v) => setF({ ...f, status: v })} w={170} />
           {text('requester', 'Người yêu cầu')}
           {text('customer', 'Khách hàng')}
           {text('from', 'Nơi đi', 140)}

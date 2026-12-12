@@ -1,9 +1,9 @@
-import { ActionIcon, Button, Checkbox, Group, Select, Text, TextInput, Tooltip } from '@mantine/core';
+import { ActionIcon, Button, Checkbox, Group, Text, TextInput, Tooltip } from '@mantine/core';
 import { IconEdit, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { DataTable, DateRangeInput, IdSelect, PageHeader, Panel, StatusBadge, confirmDelete, notifyError, notifyOk, type Column } from '../components/ui';
+import { DataTable, DateRangeInput, IdSelect, OptionSelect, PageHeader, Panel, StatusBadge, confirmDelete, notifyError, notifyOk, type Column } from '../components/ui';
 import { api, qs, type Paged } from '../lib/api';
 import { useCatalog } from '../lib/catalogs';
 import { BOOKING_STATUS, PRIORITY, bookingInTrip, toOptions } from '../lib/constants';
@@ -146,7 +146,7 @@ export function BookingsPage() {
           {text('q', 'Mã yêu cầu', 150)}
           {text('requester', 'Người yêu cầu', 180)}
           {text('phone', 'Số điện thoại', 140)}
-          <Select label="Trạng thái" clearable data={toOptions(BOOKING_STATUS)} value={f.status} onChange={(v) => setF({ ...f, status: v })} w={230} />
+          <OptionSelect label="Trạng thái" clearable data={toOptions(BOOKING_STATUS)} value={f.status} onChange={(v) => setF({ ...f, status: v })} w={230} />
           <IdSelect label="Nhà cung cấp" data={carriers.options()} value={f.carrierId} onChange={(v) => setF({ ...f, carrierId: v })} w={220} />
           <DateRangeInput label="Ngày yêu cầu" from={f.dateFrom} to={f.dateTo} onChange={(dateFrom, dateTo) => setF({ ...f, dateFrom, dateTo })} />
           {text('note', 'Ghi chú', 200)}

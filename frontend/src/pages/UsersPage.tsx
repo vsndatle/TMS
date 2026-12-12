@@ -1,8 +1,8 @@
-import { ActionIcon, Badge, Button, Group, Modal, PasswordInput, Select, Stack, Switch, TextInput, Tooltip } from '@mantine/core';
+import { ActionIcon, Badge, Button, Group, Modal, PasswordInput, Stack, Switch, TextInput, Tooltip } from '@mantine/core';
 import { IconEdit, IconKey, IconPlus, IconSearch } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { DataTable, PageHeader, Panel, notifyError, notifyOk, type Column } from '../components/ui';
+import { DataTable, OptionSelect, PageHeader, Panel, notifyError, notifyOk, type Column } from '../components/ui';
 import { api, qs } from '../lib/api';
 import { ROLE_LABEL, type Role } from '../lib/session';
 
@@ -150,7 +150,7 @@ export function UsersPage() {
               <TextInput label="Họ tên" required maxLength={150} value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.currentTarget.value })} />
               <TextInput label="Số điện thoại" maxLength={30} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.currentTarget.value })} />
               <TextInput label="Bộ phận" maxLength={150} value={form.department} onChange={(e) => setForm({ ...form, department: e.currentTarget.value })} />
-              <Select label="Vai trò" required allowDeselect={false} data={roleOptions} value={form.role} onChange={(v) => v && setForm({ ...form, role: v as Role })} />
+              <OptionSelect label="Vai trò" required clearable={false} data={roleOptions} value={form.role} onChange={(v) => v && setForm({ ...form, role: v as Role })} />
               <Switch label="Đang hoạt động" checked={form.isActive} onChange={(e) => setForm({ ...form, isActive: e.currentTarget.checked })} />
               <Group justify="flex-end">
                 <Button variant="default" onClick={() => setForm(null)}>

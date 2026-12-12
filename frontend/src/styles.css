@@ -57,48 +57,6 @@ body {
   font-size: 13px;
 }
 
-/* Bảng nhập liệu nhiều cột (chi tiết giao nhận, yêu cầu trong chuyến, chi phí) */
-.edit-grid {
-  border-collapse: collapse;
-  width: max-content;
-  min-width: 100%;
-}
-.edit-grid th {
-  background: #eaf2fc;
-  font-size: 12px;
-  font-weight: 600;
-  padding: 8px 6px;
-  border: 1px solid #dce6ef;
-  white-space: normal;
-  text-align: center;
-  position: sticky;
-  top: 0;
-  z-index: 2;
-}
-.edit-grid td {
-  border: 1px solid #e3eaf2;
-  padding: 4px;
-  vertical-align: middle;
-  background: #fff;
-  font-size: 13px;
-}
-.edit-grid td.ro {
-  background: #f6f9fc;
-  padding: 4px 8px;
-  white-space: nowrap;
-}
-.edit-grid td.num {
-  text-align: right;
-}
-.edit-grid .req::after {
-  content: ' *';
-  color: #c32b2b;
-}
-.edit-grid tfoot td {
-  background: #eaf2fc;
-  font-weight: 700;
-}
-
 /* Báo cáo vận chuyển: bảng ma trận đơn vị × tháng */
 .report-grid {
   border-collapse: collapse;
@@ -142,6 +100,3 @@ body {
   background: radial-gradient(circle at 20% 20%, #dcecfb, #f3f6fa 60%);
 }
 
-.readonly-input input {
-  background: #f0f4f8 !important;
-}

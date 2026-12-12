@@ -1,4 +1,4 @@
-import { Button, Checkbox, Group, Modal, ScrollArea, Select, Table, Text, Tooltip } from '@mantine/core';
+import { Button, Checkbox, Group, Modal, ScrollArea, Table, Text, Tooltip } from '@mantine/core';
 import { IconSearch } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
@@ -6,7 +6,7 @@ import { api, qs } from '../lib/api';
 import { useCatalog } from '../lib/catalogs';
 import { PRIORITY, toOptions } from '../lib/constants';
 import { fmtDate, fmtNum } from '../lib/format';
-import { DateRangeInput, IdSelect, StatusBadge, notifyError } from './ui';
+import { DateRangeInput, IdSelect, OptionSelect, StatusBadge, notifyError } from './ui';
 
 /** Dòng yêu cầu book xe đang Chờ xác nhận (GET /bookings/pending-lines) */
 export interface PendingLine {
@@ -83,7 +83,7 @@ export function PickBookingModal({ opened, onClose, onPick, exclude }: { opened:
       <Group align="flex-end" wrap="wrap" mb="sm">
         <IdSelect label="Nơi đi" data={locations.options()} value={f.fromId} onChange={(v) => setF({ ...f, fromId: v })} w={170} />
         <IdSelect label="Nơi đến" data={locations.options()} value={f.toId} onChange={(v) => setF({ ...f, toId: v })} w={170} />
-        <Select label="Mức độ ưu tiên" clearable data={toOptions(PRIORITY)} value={f.priority} onChange={(v) => setF({ ...f, priority: v })} w={140} />
+        <OptionSelect label="Mức độ ưu tiên" clearable data={toOptions(PRIORITY)} value={f.priority} onChange={(v) => setF({ ...f, priority: v })} w={140} />
         <DateRangeInput label="Ngày yêu cầu" from={f.requestFrom} to={f.requestTo} onChange={(requestFrom, requestTo) => setF({ ...f, requestFrom, requestTo })} w={130} />
         <DateRangeInput label="Ngày mong muốn hàng về" from={f.expectedFrom} to={f.expectedTo} onChange={(expectedFrom, expectedTo) => setF({ ...f, expectedFrom, expectedTo })} w={130} />
         <Button leftSection={<IconSearch size={16} />} onClick={() => setApplied(f)} loading={q.isFetching}>

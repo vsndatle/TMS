@@ -3,7 +3,8 @@ const num = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 3 });
 
 /** Tiền VND: 12.500.000 */
 export const fmtMoney = (v: number | null | undefined) => (v === null || v === undefined || Number.isNaN(v) ? '' : money.format(v));
-export const fmtNum = (v: number | null | undefined) => (v === null || v === undefined || Number.isNaN(v) ? '' : num.format(v));
+/** Số kiểu Việt Nam (tối đa 3 chữ số lẻ); giá trị không phải số ra chuỗi rỗng, không ra "NaN" */
+export const fmtNum = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? num.format(v) : '');
 export const fmtPercent = (v: number | null | undefined) => (v === null || v === undefined ? '' : `${(v * 100).toLocaleString('vi-VN', { maximumFractionDigits: 2 })}%`);
 /** 'YYYY-MM-DD' → 'DD/MM/YYYY' */
 export const fmtDate = (v: string | null | undefined) => (v ? `${v.slice(8, 10)}/${v.slice(5, 7)}/${v.slice(0, 4)}` : '');
@@ -24,4 +25,27 @@ export const toNum = (v: number | string | null | undefined): number | null => {
 export function errorText(e: unknown): string {
   if (e && typeof e === 'object' && 'message' in e) return String((e as Error).message);
   return 'Có lỗi xảy ra.';
+}
+
+/**
+ * Ngày gõ tay dạng dd/mm/yyyy (chấp nhận d/m/yyyy, dấu "/", "-" hoặc ".") → YYYY-MM-DD. Ngày không có thật thì null.
+ * Không để trình duyệt tự đoán: new Date("05/12/2026") hiểu là 12/05 (như MES).
+ */
+export function parseDmy(text: string): string | null {
+  const m = /^\s*(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\s*$/.exec(text);
+  if (!m) return null;
+  const [d, mo, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+  return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+/** Chữ thường, bỏ dấu tiếng Việt cho ô tìm: gõ "kho ha noi" vẫn khớp "Kho Hà Nội" */
+export function fold(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase();
 }

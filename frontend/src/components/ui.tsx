@@ -1,9 +1,11 @@
-import { Badge, Group, Input, Pagination, Paper, Select, Table, Text, Title, type SelectProps } from '@mantine/core';
-import { DateInput } from '@mantine/dates';
+import { Badge, Group, Input, Pagination, Paper, Table, Text, Title } from '@mantine/core';
 import { modals } from '@mantine/modals';
 import { notifications } from '@mantine/notifications';
 import type { ReactNode } from 'react';
 import { errorText } from '../lib/format';
+import type { GroupedOption } from '../lib/options';
+import { DateField } from './DateField';
+import { TreeSelect, type TreeSelectProps } from './TreeSelect';
 
 /** Tiêu đề trang: đường dẫn nhỏ + tên trang + nút thao tác bên phải */
 export function PageHeader({ title, crumb, actions }: { title: string; crumb?: string; actions?: ReactNode }) {
@@ -44,9 +46,40 @@ export function StatusBadge({ map, value }: { map: Record<number, { label: strin
   );
 }
 
-/** Ô chọn mã số (Id) dùng chuỗi cho Mantine, trả về number | null */
-export function IdSelect({ value, onChange, ...rest }: Omit<SelectProps, 'value' | 'onChange'> & { value: number | null | undefined; onChange: (v: number | null) => void }) {
-  return <Select searchable clearable nothingFoundMessage="Không có dữ liệu" {...rest} value={value ? String(value) : null} onChange={(v) => onChange(v ? Number(v) : null)} />;
+type PickProps = Omit<TreeSelectProps, 'options' | 'value' | 'onChange' | 'withAsterisk'> & {
+  data: GroupedOption[];
+  /** Ô bắt buộc: dấu * cạnh nhãn */
+  required?: boolean;
+  /** Vẽ dấu * hay không, thay cho `required` (FieldHint tự vẽ dấu * trước dấu "?" nên truyền false) */
+  withAsterisk?: boolean;
+};
+
+const NOT_FOUND = 'Không có dữ liệu khớp. Gõ một phần tên hoặc mã, không cần dấu.';
+
+/**
+ * Ô chọn danh mục theo Id, tìm như ô chọn của MES (TreeSelect): gõ không cần dấu, khớp đầu một từ của tên hoặc mã ("ha noi" ra
+ * "Kho Hà Nội"), Enter chọn kết quả đầu, vào ô là bôi đen chữ để gõ thay luôn. Trả về number | null.
+ */
+export function IdSelect({ data, value, onChange, required, withAsterisk, clearable = true, ...rest }: PickProps & { value: number | null | undefined; onChange: (v: number | null) => void }) {
+  return (
+    <TreeSelect
+      nothingFoundMessage={NOT_FOUND}
+      emptyMessage="Chưa có dữ liệu"
+      {...rest}
+      options={data}
+      value={value ? String(value) : null}
+      onChange={(v) => onChange(v ? Number(v) : null)}
+      // FieldHint tự vẽ dấu * trước dấu "?" và truyền withAsterisk={false}
+      withAsterisk={withAsterisk ?? required}
+      clearable={clearable}
+      searchByValue={false}
+    />
+  );
+}
+
+/** Ô chọn trong danh sách cố định (trạng thái, mức độ ưu tiên...): cùng cách tìm như IdSelect, giá trị là chuỗi */
+export function OptionSelect({ data, value, onChange, required, withAsterisk, ...rest }: PickProps & { value: string | null | undefined; onChange: (v: string | null) => void }) {
+  return <TreeSelect nothingFoundMessage={NOT_FOUND} {...rest} options={data} value={value ?? null} onChange={onChange} withAsterisk={withAsterisk ?? required} searchByValue={false} />;
 }
 
 /**
@@ -71,11 +104,11 @@ export function DateRangeInput({
   return (
     <Input.Wrapper label={label}>
       <Group gap={6} wrap="nowrap">
-        <DateInput aria-label={`${label}: từ ngày`} placeholder="Từ ngày" valueFormat="DD/MM/YYYY" clearable={clearable} value={from} onChange={(v) => onChange(v, to)} w={w} />
+        <DateField aria-label={`${label}: từ ngày`} placeholder="Từ ngày" clearable={clearable} value={from} onChange={(v) => onChange(v || null, to)} w={w} />
         <Text c="dimmed" size="sm">
           –
         </Text>
-        <DateInput aria-label={`${label}: đến ngày`} placeholder="Đến ngày" valueFormat="DD/MM/YYYY" clearable={clearable} value={to} onChange={(v) => onChange(from, v)} w={w} />
+        <DateField aria-label={`${label}: đến ngày`} placeholder="Đến ngày" clearable={clearable} value={to} minDate={from ?? undefined} onChange={(v) => onChange(from, v || null)} w={w} />
       </Group>
     </Input.Wrapper>
   );
