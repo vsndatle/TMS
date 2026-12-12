@@ -23,6 +23,15 @@ const INFO: Record<CatalogKind, KindInfo> = {
   'cost-types': { title: 'Danh mục loại chi phí', label: 'loại chi phí', autoCode: true, codeLabel: 'Mã chi phí', nameLabel: 'Tên loại chi phí' },
   carriers: { title: 'Danh mục nhà vận chuyển', label: 'nhà vận chuyển', autoCode: true, taxCode: true, codeLabel: 'Mã nhà vận chuyển', nameLabel: 'Tên nhà vận chuyển' },
   'accounting-units': { title: 'Đơn vị hạch toán', label: 'đơn vị hạch toán', autoCode: false, source: true, codeLabel: 'Mã đơn vị', nameLabel: 'Tên đơn vị hạch toán' },
+  'invoice-companies': {
+    title: 'Công ty xuất hóa đơn',
+    label: 'công ty xuất hóa đơn',
+    autoCode: false,
+    taxCode: true,
+    source: true,
+    codeLabel: 'Mã công ty (theo BRAVO)',
+    nameLabel: 'Tên công ty',
+  },
 };
 
 interface Form {

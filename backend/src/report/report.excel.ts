@@ -1,7 +1,8 @@
 import ExcelJS from 'exceljs';
 import type { DetailRow } from './report.service';
 
-export const BOOKING_STATUS = ['', 'Tạo mới', 'Chờ xác nhận book xe', 'Đang booking', 'Đã nhận hàng', 'Hủy booking'];
+/** Trạng thái dòng chi tiết giao nhận (LineStatus): báo cáo chi tiết mỗi dòng một dòng */
+export const LINE_STATUS: Record<number, string> = { 1: 'Tạo mới', 2: 'Chờ xác nhận', 3: 'Xác nhận booking', 4: 'Đã nhận hàng', 7: 'Hủy booking' };
 export const PRIORITY = ['', 'Cao', 'Trung bình', 'Thấp'];
 
 const MONEY = '#,##0;[Red]-#,##0';
@@ -52,7 +53,7 @@ export async function bookingDetailWorkbook(rows: DetailRow[], title: string): P
     ['Độ ưu tiên', 10, (r) => (r.priority ? PRIORITY[r.priority] : null)],
     ['Thành tiền (VND)', 15, (r) => r.amount, MONEY],
     ['Cty hạch toán', 14, (r) => r.accountingUnit],
-    ['Trạng thái', 18, (r) => BOOKING_STATUS[r.status]],
+    ['Trạng thái', 18, (r) => LINE_STATUS[r.status] ?? r.status],
     ['Ghi chú', 30, (r) => r.note],
   ];
   ws.addRow([title]).font = { bold: true, size: 14, color: { argb: 'FF0869CE' } };

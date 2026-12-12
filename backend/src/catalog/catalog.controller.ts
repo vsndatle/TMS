@@ -11,7 +11,7 @@ import { nextCatalogCode, type Db } from '../database/db';
 
 /**
  * Cấu hình từng danh mục. autoPrefix: mã do hệ thống tự sinh (DD0001...); không có: người dùng nhập mã.
- * Khách hàng, đơn vị hạch toán là danh mục của BRAVO (đồng bộ ở giai đoạn sau), giai đoạn đầu nhập tay.
+ * Khách hàng, đơn vị hạch toán, công ty xuất hóa đơn là danh mục của BRAVO (đồng bộ ở giai đoạn sau), giai đoạn đầu nhập tay.
  */
 const KINDS = {
   customers: { table: 'Customer', label: 'Khách hàng', autoPrefix: null, taxCode: false, source: true },
@@ -19,6 +19,7 @@ const KINDS = {
   'cost-types': { table: 'CostType', label: 'Loại chi phí', autoPrefix: 'CP', taxCode: false, source: false },
   carriers: { table: 'Carrier', label: 'Nhà vận chuyển', autoPrefix: 'NCC', taxCode: true, source: false },
   'accounting-units': { table: 'AccountingUnit', label: 'Đơn vị hạch toán', autoPrefix: null, taxCode: false, source: true },
+  'invoice-companies': { table: 'InvoiceCompany', label: 'Công ty xuất hóa đơn', autoPrefix: null, taxCode: true, source: true },
 } as const;
 type Kind = keyof typeof KINDS;
 type KindConfig = (typeof KINDS)[Kind];
@@ -153,7 +154,7 @@ export class CatalogController {
       const dup = await exclude(this.db.selectFrom(c.table).select('Id').where('Code', '=', dto.code)).executeTakeFirst();
       if (dup) throw Errors.conflict('DUPLICATE', `Mã ${dto.code} đã tồn tại.`);
     }
-    // Khách hàng, đơn vị hạch toán có thể trùng tên (mã khác nhau); danh mục mã tự sinh thì tên là khóa nhận diện
+    // Danh mục nhập mã (khách hàng, đơn vị hạch toán, công ty xuất hóa đơn) có thể trùng tên; danh mục mã tự sinh thì tên là khóa nhận diện
     if (c.autoPrefix) {
       const dup = await exclude(this.db.selectFrom(c.table).select('Id').where('Name', '=', dto.name)).executeTakeFirst();
       if (dup) throw Errors.conflict('DUPLICATE', `${c.label} "${dto.name}" đã tồn tại.`);

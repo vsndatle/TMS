@@ -4,7 +4,7 @@ import { Errors } from '../common/app.exception';
 import { clampPage, clampPageSize, ymd, type Paged } from '../common/util';
 import { DB } from '../database/database.module';
 import type { Db, DbOrTrx, Trx } from '../database/db';
-import { findNotNewer, latestByCapacity, routeKey } from './rate-card-rules';
+import { costsForCapacity, findNotNewer, latestByCapacity, routeKey } from './rate-card-rules';
 import { RateCardStatus } from './rate-card-status';
 import type { RateCardDto } from './rate-card.dto';
 
@@ -151,6 +151,7 @@ export class RateCardService {
         stopLocationId: c.StopLocationId,
         costTypeId: c.CostTypeId,
         price: c.Price,
+        capacity: c.Capacity,
       })),
     };
   }
@@ -279,35 +280,53 @@ export class RateCardService {
     return latestByCapacity(rows.map((r) => ({ rateCardId: r.RateCardId, capacity: r.Capacity, km: r.Km, price: r.Price, validFrom: ymd(r.ValidFrom)!, validTo: ymd(r.ValidTo) })));
   }
 
-  /** Chi phí cấu hình trong báo giá cho đúng chặng nơi đi → nơi đến của chuyến */
-  async findCosts(db: DbOrTrx, rateCardId: number, fromId: number, toId: number): Promise<RouteCost[]> {
+  /** Chi phí cấu hình trong báo giá cho đúng chặng nơi đi → nơi đến của chuyến và tải trọng đã chọn (costsForCapacity) */
+  async findCosts(db: DbOrTrx, rateCardId: number, fromId: number, toId: number, capacity: string): Promise<RouteCost[]> {
     const rows = await db
       .selectFrom('RateCardCost')
-      .select(['FromLocationId', 'ToLocationId', 'StopLocationId', 'CostTypeId', 'Price'])
+      .select(['FromLocationId', 'ToLocationId', 'StopLocationId', 'CostTypeId', 'Price', 'Capacity'])
       .where('RateCardId', '=', rateCardId)
       .where('FromLocationId', '=', fromId)
       .where('ToLocationId', '=', toId)
       .orderBy('LineNo')
       .execute();
-    return rows.map((r) => ({ fromLocationId: r.FromLocationId, toLocationId: r.ToLocationId, stopLocationId: r.StopLocationId, costTypeId: r.CostTypeId, price: r.Price ?? 0 }));
+    return costsForCapacity(
+      rows.map((r) => ({ capacity: r.Capacity, fromLocationId: r.FromLocationId, toLocationId: r.ToLocationId, stopLocationId: r.StopLocationId, costTypeId: r.CostTypeId, price: r.Price ?? 0 })),
+      capacity,
+    ).map(({ capacity: _c, ...c }) => c);
   }
 
-  /** Nhà cung cấp có báo giá đã duyệt cho tuyến nơi đi → nơi đến, còn hiệu lực tại ngày */
-  async carriersFor(fromId: number, toId: number, date: string) {
-    const rows = await this.db
+  /** Báo giá đã duyệt còn hiệu lực tại ngày: điều kiện chung của các danh sách chọn ở màn Chuyến */
+  private activeRoutes(date: string) {
+    return this.db
       .selectFrom('RateCardRoute as r')
       .innerJoin('RateCard as c', 'c.Id', 'r.RateCardId')
-      .innerJoin('Carrier as ca', 'ca.Id', 'c.CarrierId')
-      .select(['ca.Id', 'ca.Name'])
-      .distinct()
       .where('c.Status', '=', RateCardStatus.APPROVED)
-      .where('r.FromLocationId', '=', fromId)
-      .where('r.ToLocationId', '=', toId)
       .where('c.ValidFrom', '<=', date)
-      .where((eb) => eb.or([eb('c.ValidTo', 'is', null), eb('c.ValidTo', '>=', date)]))
-      .where('ca.IsActive', '=', true)
-      .execute();
+      .where((eb) => eb.or([eb('c.ValidTo', 'is', null), eb('c.ValidTo', '>=', date)]));
+  }
+
+  /** Nhà cung cấp (đang dùng) có báo giá đã duyệt còn hiệu lực tại ngày; có nơi đi, nơi đến thì chỉ nhà cung cấp có tuyến đó */
+  async carriersFor(date: string, fromId?: number, toId?: number) {
+    let qb = this.activeRoutes(date).innerJoin('Carrier as ca', 'ca.Id', 'c.CarrierId').select(['ca.Id', 'ca.Name']).distinct().where('ca.IsActive', '=', true);
+    if (fromId) qb = qb.where('r.FromLocationId', '=', fromId);
+    if (toId) qb = qb.where('r.ToLocationId', '=', toId);
+    const rows = await qb.orderBy('ca.Name').execute();
     return rows.map((r) => ({ id: r.Id, name: r.Name }));
+  }
+
+  /** Các tuyến (nơi đi → nơi đến) trong báo giá đã duyệt còn hiệu lực tại ngày của nhà cung cấp: chọn tuyến cho chuyến */
+  async routesOfCarrier(carrierId: number, date: string) {
+    const rows = await this.activeRoutes(date)
+      .innerJoin('Location as lf', 'lf.Id', 'r.FromLocationId')
+      .innerJoin('Location as lt', 'lt.Id', 'r.ToLocationId')
+      .select(['r.FromLocationId', 'lf.Name as FromName', 'r.ToLocationId', 'lt.Name as ToName'])
+      .distinct()
+      .where('c.CarrierId', '=', carrierId)
+      .orderBy('lf.Name')
+      .orderBy('lt.Name')
+      .execute();
+    return rows.map((r) => ({ fromLocationId: r.FromLocationId, fromName: r.FromName, toLocationId: r.ToLocationId, toName: r.ToName }));
   }
 
   private async usedTrips(db: DbOrTrx, id: number) {
@@ -385,6 +404,12 @@ export class RateCardService {
       if (keys.has(k)) throw Errors.invalid(`Tuyến dòng ${i + 1} trùng nơi đi, nơi đến, tải trọng với dòng trước.`);
       keys.add(k);
     });
+    // Chi phí ghi tải trọng phải trùng một tuyến cùng chặng của báo giá, nếu không chuyến sẽ không bao giờ nạp được
+    dto.costs.forEach((c, i) => {
+      if (c.capacity && !keys.has(routeKey(c.fromLocationId, c.toLocationId, c.capacity))) {
+        throw Errors.invalid(`Chi phí dòng ${i + 1}: báo giá không có tuyến cùng nơi đi, nơi đến với tải trọng "${c.capacity}". Để trống tải trọng nếu chi phí áp mọi tải trọng.`);
+      }
+    });
   }
 
   private async writeLines(trx: Trx, rateCardId: number, dto: RateCardDto) {
@@ -405,6 +430,7 @@ export class RateCardService {
           StopLocationId: c.stopLocationId ?? null,
           CostTypeId: c.costTypeId,
           Price: c.price ?? null,
+          Capacity: c.capacity?.trim() || null,
         })
         .execute();
     }

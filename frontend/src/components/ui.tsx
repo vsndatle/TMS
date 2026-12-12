@@ -1,4 +1,5 @@
-import { Badge, Group, Pagination, Paper, Select, Table, Text, Title, type SelectProps } from '@mantine/core';
+import { Badge, Group, Input, Pagination, Paper, Select, Table, Text, Title, type SelectProps } from '@mantine/core';
+import { DateInput } from '@mantine/dates';
 import { modals } from '@mantine/modals';
 import { notifications } from '@mantine/notifications';
 import type { ReactNode } from 'react';
@@ -46,6 +47,38 @@ export function StatusBadge({ map, value }: { map: Record<number, { label: strin
 /** Ô chọn mã số (Id) dùng chuỗi cho Mantine, trả về number | null */
 export function IdSelect({ value, onChange, ...rest }: Omit<SelectProps, 'value' | 'onChange'> & { value: number | null | undefined; onChange: (v: number | null) => void }) {
   return <Select searchable clearable nothingFoundMessage="Không có dữ liệu" {...rest} value={value ? String(value) : null} onChange={(v) => onChange(v ? Number(v) : null)} />;
+}
+
+/**
+ * Khoảng ngày "từ – đến" trong bộ lọc: hai ô luôn nằm cùng một dòng dưới một nhãn (phản hồi BA đợt 1: trước đây hai ô
+ * riêng nên khi xuống dòng bị tách "từ" một dòng, "đến" dòng dưới).
+ */
+export function DateRangeInput({
+  label,
+  from,
+  to,
+  onChange,
+  clearable = true,
+  w = 140,
+}: {
+  label: string;
+  from: string | null;
+  to: string | null;
+  onChange: (from: string | null, to: string | null) => void;
+  clearable?: boolean;
+  w?: number;
+}) {
+  return (
+    <Input.Wrapper label={label}>
+      <Group gap={6} wrap="nowrap">
+        <DateInput aria-label={`${label}: từ ngày`} placeholder="Từ ngày" valueFormat="DD/MM/YYYY" clearable={clearable} value={from} onChange={(v) => onChange(v, to)} w={w} />
+        <Text c="dimmed" size="sm">
+          –
+        </Text>
+        <DateInput aria-label={`${label}: đến ngày`} placeholder="Đến ngày" valueFormat="DD/MM/YYYY" clearable={clearable} value={to} onChange={(v) => onChange(from, v)} w={w} />
+      </Group>
+    </Input.Wrapper>
+  );
 }
 
 export interface Column<T> {

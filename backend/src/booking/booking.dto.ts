@@ -21,8 +21,8 @@ export class BookingLineDto {
 export class BookingDto {
   @IsYmd() requestDate: string;
   @IsOptional() @IsIn([1, 2, 3, null]) priority: number | null;
-  /** Người dùng chỉ chọn Tạo mới, Chờ xác nhận book xe, Hủy booking; Đang booking, Đã nhận hàng do hệ thống cập nhật */
-  @IsIn([1, 2, 5]) status: number;
+  /** Người dùng chỉ chọn Tạo mới, Chờ xác nhận, Hủy booking (BOOKING_USER_STATUSES); các trạng thái xác nhận, hoàn thành do hệ thống tính */
+  @IsIn([1, 2, 7]) status: number;
   @EmptyToNull() @IsOptional() @IsString() @MaxLength(30) phone: string | null;
   @EmptyToNull() @IsOptional() @IsString() @MaxLength(1000) note: string | null;
   @IsArray()

@@ -5,7 +5,7 @@ import { Errors } from '../common/app.exception';
 import { clampPage, clampPageSize, likeText, ymd, type Paged } from '../common/util';
 import { DB } from '../database/database.module';
 import { nextDocCode, type Db, type Trx } from '../database/db';
-import { BookingStatus } from './booking-status';
+import { BookingStatus, LineStatus, TripStatus } from './booking-status';
 import type { BookingDto, BookingLineDto } from './booking.dto';
 
 export interface BookingFilter {
@@ -32,15 +32,31 @@ export interface PendingFilter {
   expectedTo?: string;
 }
 
-/** Nhà cung cấp của các chuyến đang chở dòng của yêu cầu (cột Nhà cung cấp ở danh sách) */
+/**
+ * Nhà cung cấp của các chuyến đã xác nhận (Đang booking, Đã nhận hàng) chở dòng của yêu cầu: cột Nhà cung cấp ở danh sách.
+ * Chuyến Tạo mới chưa chốt xe (một dòng có thể nằm trong nhiều chuyến Tạo mới) nên không tính.
+ */
 const carriersOf = sql<string | null>`STUFF((
   SELECT DISTINCT N', ' + ca.Name
   FROM dbo.BookingRequestLine l
   JOIN dbo.TripBooking tb ON tb.BookingLineId = l.Id
   JOIN dbo.Trip t ON t.Id = tb.TripId
   JOIN dbo.Carrier ca ON ca.Id = t.CarrierId
-  WHERE l.BookingRequestId = b.Id
+  WHERE l.BookingRequestId = b.Id AND t.Status <> ${TripStatus.NEW}
   FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, '')`;
+
+/** Mã các chuyến Tạo mới đang chứa dòng l (cột "Đang trong chuyến nháp" ở Lấy dữ liệu) */
+const draftTripsOf = sql<string | null>`STUFF((
+  SELECT N', ' + t.Code
+  FROM dbo.TripBooking tb
+  JOIN dbo.Trip t ON t.Id = tb.TripId
+  WHERE tb.BookingLineId = l.Id AND t.Status = ${TripStatus.NEW}
+  ORDER BY t.Code
+  FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, '')`;
+
+/** Dòng mang trạng thái header người dùng chọn (Tạo mới, Chờ xác nhận, Hủy: cùng mã ở header và dòng) */
+const lineStatusOfHeader = (status: number) =>
+  status === BookingStatus.CANCELLED ? LineStatus.CANCELLED : status === BookingStatus.WAITING ? LineStatus.WAITING : LineStatus.NEW;
 
 @Injectable()
 export class BookingService {
@@ -64,6 +80,7 @@ export class BookingService {
             .innerJoin('Trip as t', 't.Id', 'tb.TripId')
             .select('l.Id')
             .whereRef('l.BookingRequestId', '=', 'b.Id')
+            .where('t.Status', '<>', TripStatus.NEW)
             .where('t.CarrierId', '=', f.carrierId!),
         ),
       );
@@ -114,16 +131,19 @@ export class BookingService {
   async get(id: number, user: AuthUser) {
     const b = await this.db.selectFrom('BookingRequest').selectAll().where('Id', '=', id).executeTakeFirst();
     if (!b) throw Errors.notFound('Yêu cầu book xe');
-    const lines = await this.db
-      .selectFrom('BookingRequestLine as l')
-      .leftJoin('TripBooking as tb', 'tb.BookingLineId', 'l.Id')
-      .leftJoin('Trip as t', 't.Id', 'tb.TripId')
-      .selectAll('l')
-      .select(['t.Id as TripId', 't.Code as TripCode'])
+    const lines = await this.db.selectFrom('BookingRequestLine as l').selectAll('l').where('l.BookingRequestId', '=', id).orderBy('l.LineNo').execute();
+    // Một dòng nằm được trong nhiều chuyến Tạo mới, tối đa một chuyến đã xác nhận: chuyến đã xác nhận xếp trước
+    const trips = await this.db
+      .selectFrom('TripBooking as tb')
+      .innerJoin('Trip as t', 't.Id', 'tb.TripId')
+      .innerJoin('BookingRequestLine as l', 'l.Id', 'tb.BookingLineId')
+      .select(['tb.BookingLineId', 't.Id', 't.Code', 't.Status'])
       .where('l.BookingRequestId', '=', id)
-      .orderBy('l.LineNo')
+      .orderBy('t.Status', 'desc')
+      .orderBy('t.Code')
       .execute();
-    const locked = lines.some((l) => l.TripId !== null);
+    const tripsOf = (lineId: number) => trips.filter((t) => t.BookingLineId === lineId).map((t) => ({ id: t.Id, code: t.Code, status: t.Status }));
+    const locked = trips.length > 0;
     return {
       id: b.Id,
       code: b.Code,
@@ -151,8 +171,7 @@ export class BookingService {
         receiverName: l.ReceiverName,
         receiverPhone: l.ReceiverPhone,
         status: l.Status,
-        tripId: l.TripId,
-        tripCode: l.TripCode,
+        trips: tripsOf(l.Id),
       })),
     };
   }
@@ -178,7 +197,7 @@ export class BookingService {
         })
         .output('inserted.Id')
         .executeTakeFirstOrThrow();
-      for (const [i, l] of dto.lines.entries()) await this.insertLine(trx, r.Id, i + 1, l, dto.status);
+      for (const [i, l] of dto.lines.entries()) await this.insertLine(trx, r.Id, i + 1, l, lineStatusOfHeader(dto.status));
       return { id: r.Id, code };
     });
   }
@@ -191,16 +210,16 @@ export class BookingService {
       if (!isDispatcher(user) && b.RequesterId !== user.id) throw Errors.forbidden('Chỉ người tạo yêu cầu hoặc bộ phận điều phối được sửa yêu cầu này.');
       if (b.Version !== dto.version) throw Errors.stale();
 
-      const current = await trx
+      const current = await trx.selectFrom('BookingRequestLine').select('Id').where('BookingRequestId', '=', id).execute();
+      const inTrip = await trx
         .selectFrom('BookingRequestLine as l')
-        .leftJoin('TripBooking as tb', 'tb.BookingLineId', 'l.Id')
-        .select(['l.Id', 'tb.TripId'])
+        .innerJoin('TripBooking as tb', 'tb.BookingLineId', 'l.Id')
+        .select('l.Id')
         .where('l.BookingRequestId', '=', id)
-        .execute();
-      const locked = current.some((l) => l.TripId !== null);
+        .executeTakeFirst();
 
-      if (locked) {
-        // Đã có dòng xếp chuyến: trạng thái, chi tiết giao nhận do chuyến quản lý; chỉ sửa thông tin liên hệ, ghi chú, ưu tiên
+      if (inTrip) {
+        // Đã có dòng xếp chuyến (kể cả chuyến Tạo mới): trạng thái, chi tiết giao nhận do chuyến quản lý; chỉ sửa thông tin liên hệ, ghi chú, ưu tiên
         if (dto.status !== b.Status) throw Errors.conflict('BOOKING_LOCKED', 'Yêu cầu đã được xếp chuyến nên không đổi trạng thái được. Liên hệ bộ phận điều phối nếu cần gỡ khỏi chuyến.');
         await trx
           .updateTable('BookingRequest')
@@ -236,11 +255,11 @@ export class BookingService {
         if (l.id) {
           await trx
             .updateTable('BookingRequestLine')
-            .set({ ...this.lineValues(l), LineNo: i + 1, Status: dto.status })
+            .set({ ...this.lineValues(l), LineNo: i + 1, Status: lineStatusOfHeader(dto.status) })
             .where('Id', '=', l.id)
             .execute();
         } else {
-          await this.insertLine(trx, id, i + 1, l, dto.status);
+          await this.insertLine(trx, id, i + 1, l, lineStatusOfHeader(dto.status));
         }
       }
     });
@@ -262,7 +281,10 @@ export class BookingService {
     });
   }
 
-  /** Dòng giao nhận đang Chờ xác nhận book xe, chưa thuộc chuyến nào: nguồn của nút "Lấy dữ liệu" ở Chuyến vận chuyển */
+  /**
+   * Nguồn của nút "Lấy dữ liệu" ở Chuyến vận chuyển: dòng giao nhận đang Chờ xác nhận, mọi tuyến (phản hồi BA đợt 1).
+   * Dòng đang trong chuyến Tạo mới vẫn lấy được (đã chốt 11/12/2026), kèm mã các chuyến đó để điều phối biết.
+   */
   async pendingLines(f: PendingFilter) {
     let qb = this.db
       .selectFrom('BookingRequestLine as l')
@@ -270,8 +292,7 @@ export class BookingService {
       .innerJoin('Location as lf', 'lf.Id', 'l.FromLocationId')
       .innerJoin('Location as lt', 'lt.Id', 'l.ToLocationId')
       .innerJoin('Customer as c', 'c.Id', 'l.CustomerId')
-      .where('l.Status', '=', BookingStatus.WAITING)
-      .where(({ not, exists, selectFrom }) => not(exists(selectFrom('TripBooking as tb').select('tb.Id').whereRef('tb.BookingLineId', '=', 'l.Id'))));
+      .where('l.Status', '=', LineStatus.WAITING);
     if (f.fromId) qb = qb.where('l.FromLocationId', '=', f.fromId);
     if (f.toId) qb = qb.where('l.ToLocationId', '=', f.toId);
     if (f.priority) qb = qb.where('l.Priority', '=', f.priority);
@@ -302,6 +323,7 @@ export class BookingService {
         'l.ExpectedDate',
         'l.ReceiverName',
         'l.ReceiverPhone',
+        draftTripsOf.as('DraftTrips'),
       ])
       .orderBy('l.ExpectedDate')
       .orderBy('b.Code')
@@ -330,6 +352,7 @@ export class BookingService {
       expectedDate: ymd(r.ExpectedDate),
       receiverName: r.ReceiverName,
       receiverPhone: r.ReceiverPhone,
+      draftTrips: r.DraftTrips,
     }));
   }
 

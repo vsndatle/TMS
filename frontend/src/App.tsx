@@ -65,6 +65,7 @@ function AppRoutes() {
         <Route path="cost-types" element={<Only roles={D}><CatalogPage kind="cost-types" /></Only>} />
         <Route path="carriers" element={<Only roles={D}><CatalogPage kind="carriers" /></Only>} />
         <Route path="accounting-units" element={<Only roles={D}><CatalogPage kind="accounting-units" /></Only>} />
+        <Route path="invoice-companies" element={<Only roles={D}><CatalogPage kind="invoice-companies" /></Only>} />
         <Route path="rate-cards" element={<Only roles={D}><RateCardsPage /></Only>} />
         <Route path="bookings" element={<BookingsPage />} />
         <Route path="bookings/new" element={<ByPath><BookingEditorPage /></ByPath>} />

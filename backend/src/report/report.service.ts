@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { sql } from 'kysely';
 import type { AuthUser } from '../auth/auth.types';
-import { BookingStatus, TripStatus } from '../booking/booking-status';
+import { LineStatus, TripStatus } from '../booking/booking-status';
 import { Errors } from '../common/app.exception';
 import { clampPage, clampPageSize, likeText, today, ymd } from '../common/util';
 import { DB } from '../database/database.module';
@@ -62,7 +62,10 @@ export const UNASSIGNED = 'Chưa xác định';
 export class ReportService {
   constructor(@Inject(DB) private readonly db: Db) {}
 
-  /** Báo cáo chi tiết yêu cầu book xe: mỗi dòng chi tiết giao nhận một dòng, kèm thông tin chuyến (nếu đã xếp) */
+  /**
+   * Báo cáo chi tiết yêu cầu book xe: mỗi dòng chi tiết giao nhận một dòng, kèm thông tin chuyến (nếu đã xếp).
+   * Một dòng nằm được trong nhiều chuyến Tạo mới: lấy chuyến đã xác nhận nếu có, không thì chuyến Tạo mới lập sau cùng.
+   */
   async bookingDetail(f: DetailFilter, all = false) {
     let qb = this.db
       .selectFrom('BookingRequestLine as l')
@@ -70,7 +73,22 @@ export class ReportService {
       .innerJoin('Location as lf', 'lf.Id', 'l.FromLocationId')
       .innerJoin('Location as lt', 'lt.Id', 'l.ToLocationId')
       .innerJoin('Customer as c', 'c.Id', 'l.CustomerId')
-      .leftJoin('TripBooking as tb', 'tb.BookingLineId', 'l.Id')
+      .leftJoin('TripBooking as tb', (join) =>
+        join.onRef('tb.BookingLineId', '=', 'l.Id').on((eb) =>
+          eb(
+            'tb.TripId',
+            '=',
+            eb
+              .selectFrom('TripBooking as x')
+              .innerJoin('Trip as xt', 'xt.Id', 'x.TripId')
+              .select('x.TripId')
+              .whereRef('x.BookingLineId', '=', 'l.Id')
+              .orderBy('xt.Status', 'desc')
+              .orderBy('xt.Id', 'desc')
+              .top(1),
+          ),
+        ),
+      )
       .leftJoin('Trip as t', 't.Id', 'tb.TripId')
       .leftJoin('Carrier as ca', 'ca.Id', 't.CarrierId')
       .leftJoin('AccountingUnit as au', 'au.Id', 'tb.AccountingUnitId');
@@ -232,7 +250,7 @@ export class ReportService {
     const waiting = await this.db
       .selectFrom('BookingRequestLine as l')
       .select((eb) => eb.fn.countAll<number>().as('n'))
-      .where('l.Status', '=', BookingStatus.WAITING)
+      .where('l.Status', '=', LineStatus.WAITING)
       .executeTakeFirst();
     const running = await this.db
       .selectFrom('Trip')

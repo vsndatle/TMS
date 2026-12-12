@@ -1,9 +1,8 @@
 import { Button, Group, ScrollArea, Text } from '@mantine/core';
-import { DateInput } from '@mantine/dates';
 import { IconFileSpreadsheet, IconSearch } from '@tabler/icons-react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { IdSelect, PageHeader, Panel, notifyError } from '../components/ui';
+import { DateRangeInput, IdSelect, PageHeader, Panel, notifyError } from '../components/ui';
 import { api, download, qs } from '../lib/api';
 import { useCatalog } from '../lib/catalogs';
 import { fmtDate, fmtMoney } from '../lib/format';
@@ -61,8 +60,7 @@ export function TransportReportPage() {
       />
       <Panel title="Điều kiện lọc">
         <Group align="flex-end" wrap="wrap">
-          <DateInput label="Từ ngày (ngày lập chuyến)" valueFormat="DD/MM/YYYY" value={f.from} onChange={(v) => setF({ ...f, from: v })} w={190} />
-          <DateInput label="Đến ngày" valueFormat="DD/MM/YYYY" value={f.to} onChange={(v) => setF({ ...f, to: v })} w={150} />
+          <DateRangeInput label="Ngày lập chuyến" from={f.from} to={f.to} onChange={(from, to) => setF({ ...f, from, to })} clearable={false} />
           <IdSelect label="Đơn vị hạch toán" data={units.options()} value={f.unitId} onChange={(v) => setF({ ...f, unitId: v })} w={260} />
           <Button
             leftSection={<IconSearch size={16} />}

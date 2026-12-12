@@ -46,21 +46,30 @@ export class RateCardController {
     return this.rates.capacities();
   }
 
-  /** Lấy báo giá cho chuyến: mỗi tải trọng lấy báo giá đã duyệt mới nhất tại ngày; kèm chi phí cấu hình của báo giá đó */
+  /** Lấy báo giá cho chuyến: mỗi tải trọng lấy báo giá đã duyệt mới nhất tại ngày; kèm chi phí cấu hình của báo giá đó cho tải trọng đó */
   @Get('lookup')
   async lookup(@Query('carrierId') carrierId?: string, @Query('fromId') fromId?: string, @Query('toId') toId?: string, @Query('date') day?: string) {
     const c = int(carrierId), f = int(fromId), t = int(toId), d = date(day);
     if (!c || !f || !t || !d) throw Errors.invalid('Cần nhà cung cấp, nơi đi, nơi đến và ngày.');
     const routes = await this.rates.findRoutes(this.db, c, f, t, d);
-    const costs = await Promise.all(routes.map(async (r) => ({ capacity: r.capacity, items: await this.rates.findCosts(this.db, r.rateCardId, f, t) })));
+    const costs = await Promise.all(routes.map(async (r) => ({ capacity: r.capacity, items: await this.rates.findCosts(this.db, r.rateCardId, f, t, r.capacity) })));
     return { routes, costs };
   }
 
+  /** Nhà cung cấp có báo giá đã duyệt còn hiệu lực tại ngày (bước 1 ở màn Chuyến); nơi đi, nơi đến không bắt buộc */
   @Get('carriers')
   carriers(@Query('fromId') fromId?: string, @Query('toId') toId?: string, @Query('date') day?: string) {
-    const f = int(fromId), t = int(toId), d = date(day);
-    if (!f || !t || !d) throw Errors.invalid('Cần nơi đi, nơi đến và ngày.');
-    return this.rates.carriersFor(f, t, d);
+    const d = date(day);
+    if (!d) throw Errors.invalid('Cần ngày lập.');
+    return this.rates.carriersFor(d, int(fromId), int(toId));
+  }
+
+  /** Nơi đi → nơi đến trong báo giá của nhà cung cấp tại ngày (bước 2 ở màn Chuyến) */
+  @Get('carrier-routes')
+  carrierRoutes(@Query('carrierId') carrierId?: string, @Query('date') day?: string) {
+    const c = int(carrierId), d = date(day);
+    if (!c || !d) throw Errors.invalid('Cần nhà cung cấp và ngày lập.');
+    return this.rates.routesOfCarrier(c, d);
   }
 
   @Get(':id')

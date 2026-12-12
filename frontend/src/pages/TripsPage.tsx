@@ -1,10 +1,9 @@
 import { Button, Group, Select, Text, TextInput } from '@mantine/core';
-import { DateInput } from '@mantine/dates';
 import { IconPlus, IconSearch } from '@tabler/icons-react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { DataTable, IdSelect, PageHeader, Panel, StatusBadge, type Column } from '../components/ui';
+import { DataTable, DateRangeInput, IdSelect, PageHeader, Panel, StatusBadge, type Column } from '../components/ui';
 import { api, qs, type Paged } from '../lib/api';
 import { useCatalog } from '../lib/catalogs';
 import { TRIP_STATUS, toOptions } from '../lib/constants';
@@ -26,6 +25,8 @@ interface TripRow {
   surchargeTotal: number;
   totalAmount: number;
   creatorName: string;
+  invoiceNo: string | null;
+  invoiceCompanyName: string | null;
   bookingCount: number;
 }
 
@@ -82,6 +83,8 @@ export function TripsPage() {
     { key: 'cost', title: 'Chi phí phát sinh', render: (r) => fmtMoney(r.costTotal), align: 'right', width: 130 },
     { key: 'sur', title: 'Tiền tăng cước', render: (r) => fmtMoney(r.surchargeTotal), align: 'right', width: 120 },
     { key: 'total', title: 'Tổng tiền', render: (r) => <b>{fmtMoney(r.totalAmount)}</b>, align: 'right', width: 130 },
+    { key: 'invoiceCompany', title: 'Công ty xuất hóa đơn', render: (r) => r.invoiceCompanyName ?? '', minWidth: 180 },
+    { key: 'invoiceNo', title: 'Số hóa đơn', render: (r) => r.invoiceNo ?? '', width: 120 },
     { key: 'creator', title: 'Người lập', render: (r) => r.creatorName, minWidth: 140 },
   ];
 
@@ -103,8 +106,7 @@ export function TripsPage() {
           <Select label="Trạng thái" clearable data={toOptions(TRIP_STATUS)} value={f.status} onChange={(v) => setF({ ...f, status: v })} w={160} />
           <IdSelect label="Nơi đi" data={locations.options()} value={f.fromId} onChange={(v) => setF({ ...f, fromId: v })} w={170} />
           <IdSelect label="Nơi đến" data={locations.options()} value={f.toId} onChange={(v) => setF({ ...f, toId: v })} w={170} />
-          <DateInput label="Ngày lập từ" valueFormat="DD/MM/YYYY" clearable value={f.dateFrom} onChange={(v) => setF({ ...f, dateFrom: v })} w={140} />
-          <DateInput label="Đến ngày" valueFormat="DD/MM/YYYY" clearable value={f.dateTo} onChange={(v) => setF({ ...f, dateTo: v })} w={140} />
+          <DateRangeInput label="Ngày lập" from={f.dateFrom} to={f.dateTo} onChange={(dateFrom, dateTo) => setF({ ...f, dateFrom, dateTo })} />
           <Button leftSection={<IconSearch size={16} />} onClick={apply}>
             Tìm kiếm
           </Button>
@@ -121,7 +123,7 @@ export function TripsPage() {
           loading={list.isLoading}
           rowKey={(r) => r.id}
           onRowClick={(r) => navigate(`/trips/${r.id}`)}
-          minWidth={1800}
+          minWidth={2100}
           footer={
             list.data ? (
               <Text size="sm">

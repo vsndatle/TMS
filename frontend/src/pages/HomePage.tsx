@@ -78,7 +78,7 @@ export function HomePage() {
         </SimpleGrid>
       )}
       <Panel title="Yêu cầu book xe của tôi" right={<Button component={Link} to="/bookings?mine=1" variant="subtle" size="xs">Xem danh sách</Button>}>
-        <SimpleGrid cols={{ base: 2, sm: 3, lg: 5 }}>
+        <SimpleGrid cols={{ base: 2, sm: 4, lg: 7 }}>
           {Object.entries(BOOKING_STATUS).map(([k, s]) => (
             <Paper key={k} withBorder radius="md" p="sm">
               <Text size="sm" c={s.color === 'gray' ? 'dimmed' : s.color}>
@@ -93,11 +93,11 @@ export function HomePage() {
       </Panel>
       <Panel title="Quy trình">
         <Text size="sm">
-          1. Người yêu cầu tạo <b>Yêu cầu book xe</b>, nhập chi tiết giao nhận và chuyển trạng thái <b>Chờ xác nhận book xe</b>.
+          1. Người yêu cầu tạo <b>Yêu cầu book xe</b>, nhập chi tiết giao nhận rồi bấm <b>Gửi điều phối</b> (trạng thái <b>Chờ xác nhận</b>).
           <br />
-          2. Bộ phận điều phối tạo <b>Chuyến vận chuyển</b>, bấm <b>Lấy dữ liệu</b> để ghép các yêu cầu cùng tuyến, chọn nhà cung cấp và tải trọng (giá cước lấy từ <b>Tuyến và giá cước</b>), nhập chi phí phát sinh, giá dầu rồi bấm <b>Tính toán</b>.
+          2. Bộ phận điều phối tạo <b>Chuyến vận chuyển</b>: chọn nhà cung cấp → nơi đi, nơi đến → tải trọng (giá cước, chi phí lấy từ <b>Tuyến và giá cước</b>); bấm <b>Lấy dữ liệu</b> để chọn các dòng yêu cầu đang Chờ xác nhận (không cần cùng tuyến); nhập chi phí phát sinh, giá dầu. Tổng tiền tự tính lại khi sửa.
           <br />
-          3. Lưu chuyến: yêu cầu chuyển <b>Đang booking</b>; chuyến chuyển <b>Đã nhận hàng</b> thì yêu cầu cũng chuyển <b>Đã nhận hàng</b>.
+          3. Chuyến <b>Đang booking</b>: các dòng của chuyến thành <b>Xác nhận booking</b>, yêu cầu thành <b>Xác nhận booking 1 phần</b> hoặc <b>toàn phần</b>. Chuyến <b>Đã nhận hàng</b>: dòng thành <b>Đã nhận hàng</b>, yêu cầu thành <b>Hoàn thành 1 phần</b> hoặc <b>Hoàn thành</b>. Chuyến <b>Tạo mới</b> chưa xác nhận dòng nào.
           <br />
           4. Theo dõi ở <b>Báo cáo chi tiết yêu cầu book xe</b> và <b>Báo cáo vận chuyển</b> (chi phí theo đơn vị hạch toán, theo tháng).
         </Text>

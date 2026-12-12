@@ -16,6 +16,8 @@ export class RateCostDto {
   @IsOptional() @IsInt() @IsPositive() stopLocationId: number | null;
   @IsInt() @IsPositive() costTypeId: number;
   @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(1e13) price: number | null;
+  /** Tải trọng áp dụng (phải có trong tuyến cùng chặng của báo giá); trống: mọi tải trọng */
+  @EmptyToNull() @IsOptional() @IsString() @MaxLength(50) capacity: string | null;
 }
 
 export class RateCardDto {

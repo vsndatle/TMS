@@ -64,6 +64,11 @@ export interface CarrierTable extends CatalogTable {
 export interface AccountingUnitTable extends CatalogTable {
   Source: ColumnType<string, string | undefined, string>;
 }
+/** Công ty xuất hóa đơn của chuyến: mã theo BRAVO */
+export interface InvoiceCompanyTable extends CatalogTable {
+  TaxCode: string | null;
+  Source: ColumnType<string, string | undefined, string>;
+}
 
 export interface RateCardTable extends Audit {
   Id: Generated<number>;
@@ -99,6 +104,8 @@ export interface RateCardCostTable {
   StopLocationId: number | null;
   CostTypeId: number;
   Price: number | null;
+  /** Tải trọng áp dụng; trống: mọi tải trọng của tuyến */
+  Capacity: ColumnType<string | null, string | null | undefined, string | null>;
 }
 
 export interface BookingRequestTable extends Audit {
@@ -152,6 +159,7 @@ export interface TripTable extends Audit {
   PickupDate: DateCol;
   DropDate: DateCol;
   InvoiceNo: string | null;
+  InvoiceCompanyId: ColumnType<number | null, number | null | undefined, number | null>;
   Note: string | null;
   CostTotal: number;
   SurchargeTotal: number;
@@ -203,6 +211,7 @@ export interface Database {
   CostType: CatalogTable;
   Carrier: CarrierTable;
   AccountingUnit: AccountingUnitTable;
+  InvoiceCompany: InvoiceCompanyTable;
   RateCard: RateCardTable;
   RateCardRoute: RateCardRouteTable;
   RateCardCost: RateCardCostTable;

@@ -30,6 +30,9 @@ export class TripDto {
   @IsYmd() tripDate: string;
   @IsIn([1, 2, 3]) status: number;
   @IsInt() @IsPositive() carrierId: number;
+  /** Tuyến của chuyến: chọn trong các tuyến của báo giá nhà cung cấp (phản hồi BA đợt 1); dòng yêu cầu không cần cùng tuyến */
+  @IsInt({ message: 'Chưa chọn nơi đi.' }) @IsPositive({ message: 'Chưa chọn nơi đi.' }) fromLocationId: number;
+  @IsInt({ message: 'Chưa chọn nơi đến.' }) @IsPositive({ message: 'Chưa chọn nơi đến.' }) toLocationId: number;
   @EmptyToNull() @IsOptional() @IsString() @MaxLength(150) driverName: string | null;
   @EmptyToNull() @IsOptional() @IsString() @MaxLength(30) driverPhone: string | null;
   @EmptyToNull() @IsOptional() @IsString() @MaxLength(30) plateNo: string | null;
@@ -39,6 +42,7 @@ export class TripDto {
   @IsYmd() pickupDate: string;
   @IsYmd() dropDate: string;
   @EmptyToNull() @IsOptional() @IsString() @MaxLength(50) invoiceNo: string | null;
+  @IsOptional() @IsInt() @IsPositive() invoiceCompanyId: number | null;
   @EmptyToNull() @IsOptional() @IsString() @MaxLength(1000) note: string | null;
   @IsArray()
   @ArrayMinSize(1, { message: 'Chuyến cần ít nhất một yêu cầu book xe (bấm Lấy dữ liệu).' })

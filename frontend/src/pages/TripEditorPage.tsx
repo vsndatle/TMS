@@ -1,6 +1,6 @@
-import { ActionIcon, Alert, Badge, Button, Center, Grid, Loader, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Text, TextInput, Textarea, Tooltip } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Button, Center, Grid, Group, Loader, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Text, TextInput, Textarea, Tooltip } from '@mantine/core';
 import { DateInput } from '@mantine/dates';
-import { IconArrowDown, IconArrowLeft, IconCalculator, IconDatabaseImport, IconDeviceFloppy, IconPlus, IconReceipt2, IconTrash } from '@tabler/icons-react';
+import { IconAlertTriangle, IconArrowDown, IconArrowLeft, IconDatabaseImport, IconDeviceFloppy, IconPlus, IconReceipt2, IconTrash } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -8,13 +8,15 @@ import { PickBookingModal, type PendingLine } from '../components/PickBookingMod
 import { IdSelect, PageHeader, Panel, StatusBadge, confirmDelete, notifyError, notifyOk } from '../components/ui';
 import { api, qs } from '../lib/api';
 import { useCatalog } from '../lib/catalogs';
-import { PRIORITY, TRIP_STATUS, toOptions } from '../lib/constants';
+import { PRIORITY, TRIP_NEW, TRIP_STATUS, toOptions } from '../lib/constants';
 import { fmtDate, fmtMoney, fmtNum, fmtPercent, toNum, todayStr } from '../lib/format';
 import { useSession } from '../lib/session';
 import { calcTrip, costAmount } from '../lib/tripCalc';
 
 /** Dòng yêu cầu trong chuyến: thông tin lấy từ yêu cầu (chỉ đọc) + phần điều phối nhập */
-interface TripLine extends Omit<PendingLine, 'note'> {
+interface TripLine extends Omit<PendingLine, 'note' | 'draftTrips'> {
+  /** Dòng đã được chuyến khác xác nhận (chuyến này còn Tạo mới): lưu chuyến Đang booking sẽ bị chặn */
+  confirmedTripCode?: string | null;
   pickupDate: string | null;
   dropDate: string | null;
   dailyFuelPrice: number | string;
@@ -39,6 +41,9 @@ interface Header {
   tripDate: string | null;
   status: number;
   carrierId: number | null;
+  /** Tuyến của chuyến: chọn trong báo giá của nhà cung cấp (phản hồi BA đợt 1), không lấy theo dòng yêu cầu */
+  fromLocationId: number | null;
+  toLocationId: number | null;
   capacity: string | null;
   driverName: string;
   driverPhone: string;
@@ -46,6 +51,7 @@ interface Header {
   pickupDate: string | null;
   dropDate: string | null;
   invoiceNo: string;
+  invoiceCompanyId: number | null;
   note: string;
 }
 interface TripDetail {
@@ -69,10 +75,18 @@ interface TripDetail {
   pickupDate: string;
   dropDate: string;
   invoiceNo: string | null;
+  invoiceCompanyId: number | null;
   note: string | null;
   version: number;
   bookings: (Omit<TripLine, 'dailyFuelPrice' | 'quotedFuelPrice' | 'fuelLiters'> & { dailyFuelPrice: number | null; quotedFuelPrice: number | null; fuelLiters: number | null })[];
   costs: (Omit<CostLine, 'key' | 'note' | 'price' | 'quantity'> & { note: string | null; price: number; quantity: number })[];
+}
+/** Tuyến trong báo giá của nhà cung cấp tại ngày lập (GET /rate-cards/carrier-routes) */
+interface CarrierRoute {
+  fromLocationId: number;
+  fromName: string;
+  toLocationId: number;
+  toName: string;
 }
 interface RouteRate {
   rateCardId: number;
@@ -129,12 +143,30 @@ export function TripEditorPage() {
   const locations = useCatalog('locations');
   const costTypes = useCatalog('cost-types');
   const units = useCatalog('accounting-units');
+  const invoiceCompanies = useCatalog('invoice-companies');
 
   const detail = useQuery({ queryKey: ['trip', tripId], queryFn: () => api<TripDetail>(`/trips/${tripId}`), enabled: !!tripId });
   const d = detail.data;
   const today = todayStr();
   const [h, setH] = useState<Header | null>(
-    tripId ? null : { tripDate: today, status: 2, carrierId: null, capacity: null, driverName: '', driverPhone: '', plateNo: '', pickupDate: today, dropDate: today, invoiceNo: '', note: '' },
+    tripId
+      ? null
+      : {
+          tripDate: today,
+          status: 2,
+          carrierId: null,
+          fromLocationId: null,
+          toLocationId: null,
+          capacity: null,
+          driverName: '',
+          driverPhone: '',
+          plateNo: '',
+          pickupDate: today,
+          dropDate: today,
+          invoiceNo: '',
+          invoiceCompanyId: null,
+          note: '',
+        },
   );
   const [lines, setLines] = useState<TripLine[]>([]);
   const [costs, setCosts] = useState<CostLine[]>([]);
@@ -165,6 +197,8 @@ export function TripEditorPage() {
       tripDate: d.tripDate,
       status: d.status,
       carrierId: d.carrierId,
+      fromLocationId: d.fromLocationId,
+      toLocationId: d.toLocationId,
       capacity: d.capacity,
       driverName: d.driverName ?? '',
       driverPhone: d.driverPhone ?? '',
@@ -172,19 +206,27 @@ export function TripEditorPage() {
       pickupDate: d.pickupDate,
       dropDate: d.dropDate,
       invoiceNo: d.invoiceNo ?? '',
+      invoiceCompanyId: d.invoiceCompanyId,
       note: d.note ?? '',
     });
     setLines(d.bookings.map((b) => ({ ...b, dailyFuelPrice: b.dailyFuelPrice ?? '', quotedFuelPrice: b.quotedFuelPrice ?? '', fuelLiters: b.fuelLiters ?? '' })));
     setCosts(d.costs.map((c) => ({ ...c, key: seq++, note: c.note ?? '' })));
   }, [d]);
 
-  const route = lines.length ? { fromId: lines[0].fromLocationId, toId: lines[0].toLocationId } : null;
+  const routeOf = (x: Header | null) => (x?.fromLocationId && x.toLocationId ? { fromId: x.fromLocationId, toId: x.toLocationId } : null);
+  const route = routeOf(h);
 
-  // Nhà cung cấp có báo giá đã duyệt cho tuyến tại Ngày lập (chỉ để lọc danh sách chọn)
+  // Bước 1: nhà cung cấp có báo giá đã duyệt còn hiệu lực tại Ngày lập (chỉ để lọc danh sách chọn)
   const carrierQ = useQuery({
-    queryKey: ['rate-carriers', route?.fromId, route?.toId, h?.tripDate],
-    queryFn: () => api<{ id: number; name: string }[]>(`/rate-cards/carriers${qs({ fromId: route!.fromId, toId: route!.toId, date: h!.tripDate })}`),
-    enabled: !!route && !!h?.tripDate,
+    queryKey: ['rate-carriers', h?.tripDate],
+    queryFn: () => api<{ id: number; name: string }[]>(`/rate-cards/carriers${qs({ date: h!.tripDate })}`),
+    enabled: !!h?.tripDate,
+  });
+  // Bước 2: nơi đi → nơi đến trong báo giá của nhà cung cấp đã chọn
+  const routesQ = useQuery({
+    queryKey: ['rate-carrier-routes', h?.carrierId, h?.tripDate],
+    queryFn: () => api<CarrierRoute[]>(`/rate-cards/carrier-routes${qs({ carrierId: h!.carrierId, date: h!.tripDate })}`),
+    enabled: !!h?.carrierId && !!h?.tripDate,
   });
 
   // Báo giá đang dùng còn khớp nhà cung cấp và tuyến hiện tại không (đổi ngày lập vẫn giữ giá đã lấy)
@@ -205,16 +247,17 @@ export function TripEditorPage() {
     [freightPrice, lines, costs],
   );
 
-  /** Tra báo giá đã duyệt mới nhất tại Ngày lập cho từng tải trọng (không đổi giá chuyến) */
+  /** Bước 3: tra báo giá đã duyệt mới nhất tại Ngày lập cho từng tải trọng của tuyến (không đổi giá chuyến) */
   const loadOffers = async (header: Header): Promise<Offers | null> => {
-    if (!route || !header.carrierId || !header.tripDate) {
-      notifyError(new Error('Cần lấy dữ liệu yêu cầu (nơi đi, nơi đến), chọn nhà cung cấp và ngày lập trước khi lấy báo giá.'));
+    const r = routeOf(header);
+    if (!r || !header.carrierId || !header.tripDate) {
+      notifyError(new Error('Chọn ngày lập, nhà cung cấp, nơi đi và nơi đến trước khi lấy báo giá.'));
       return null;
     }
     setQuoting(true);
     try {
-      const data = await api<Lookup>(`/rate-cards/lookup${qs({ carrierId: header.carrierId, fromId: route.fromId, toId: route.toId, date: header.tripDate })}`);
-      const o: Offers = { ...data, carrierId: header.carrierId, fromId: route.fromId, toId: route.toId, tripDate: header.tripDate };
+      const data = await api<Lookup>(`/rate-cards/lookup${qs({ carrierId: header.carrierId, fromId: r.fromId, toId: r.toId, date: header.tripDate })}`);
+      const o: Offers = { ...data, carrierId: header.carrierId, fromId: r.fromId, toId: r.toId, tripDate: header.tripDate };
       setOffers(o);
       if (!data.routes.length) notifyError(new Error(`Nhà cung cấp chưa có báo giá đã duyệt cho tuyến này tại ngày ${fmtDate(header.tripDate)}.`));
       return o;
@@ -271,15 +314,24 @@ export function TripEditorPage() {
     );
   };
 
-  /** Đổi nhà cung cấp: bỏ báo giá và chi phí theo báo giá của nhà cung cấp cũ, lấy báo giá của nhà cung cấp mới */
-  const changeCarrier = (carrierId: number | null) => {
-    if (!h) return;
-    const next = { ...h, carrierId, capacity: null };
+  /** Đổi nhà cung cấp hoặc tuyến: bỏ báo giá và chi phí theo báo giá cũ; đủ nhà cung cấp + tuyến thì lấy báo giá mới */
+  const changeQuoteKey = (next: Header) => {
     setH(next);
     setQuote(null);
     setCosts((old) => old.filter((c) => c.isManual));
-    if (carrierId && route) void fetchQuote(next, null);
+    if (next.carrierId && routeOf(next)) void fetchQuote(next, null);
   };
+  /** Đổi nhà cung cấp: giữ tuyến đang chọn (so giá các nhà cung cấp cùng tuyến), chọn lại tải trọng */
+  const changeCarrier = (carrierId: number | null) => h && changeQuoteKey({ ...h, carrierId, capacity: null });
+  const carrierRoutes = routesQ.data ?? [];
+  /** Đổi nơi đi: giữ nơi đến nếu báo giá có tuyến đó, báo giá chỉ có một nơi đến thì chọn luôn */
+  const changeFrom = (fromLocationId: number | null) => {
+    if (!h) return;
+    const tos = carrierRoutes.filter((r) => r.fromLocationId === fromLocationId);
+    const toLocationId = tos.some((r) => r.toLocationId === h.toLocationId) ? h.toLocationId : tos.length === 1 ? tos[0].toLocationId : null;
+    changeQuoteKey({ ...h, fromLocationId, toLocationId, capacity: null });
+  };
+  const changeTo = (toLocationId: number | null) => h && changeQuoteKey({ ...h, toLocationId, capacity: null });
 
   /** Chọn tải trọng trong danh sách vừa lấy báo giá */
   const changeCapacity = (capacity: string | null) => {
@@ -332,6 +384,7 @@ export function TripEditorPage() {
       if (!lines.length) throw new Error('Chuyến cần ít nhất một yêu cầu book xe (bấm Lấy dữ liệu).');
       if (!h.tripDate || !h.pickupDate || !h.dropDate) throw new Error('Nhập đủ ngày lập, ngày nhận, ngày hạ.');
       if (!h.carrierId) throw new Error('Chưa chọn nhà cung cấp.');
+      if (!h.fromLocationId || !h.toLocationId) throw new Error('Chưa chọn nơi đi, nơi đến của chuyến.');
       if (!h.capacity) throw new Error('Chưa chọn tải trọng.');
       if (!activeQuote) throw new Error('Chưa lấy báo giá cho nhà cung cấp, tuyến và tải trọng này: bấm Lấy báo giá.');
       const bookings = lines.map((l, i) => {
@@ -382,7 +435,7 @@ export function TripEditorPage() {
   const remove = useMutation({
     mutationFn: () => api(`/trips/${tripId}`, { method: 'DELETE' }),
     onSuccess: () => {
-      notifyOk('Đã xóa chuyến. Các yêu cầu trở về trạng thái Chờ xác nhận book xe.');
+      notifyOk('Đã xóa chuyến. Các dòng yêu cầu trở về Chờ xác nhận (trừ dòng đã được chuyến khác xác nhận).');
       for (const k of ['trips', 'bookings', 'pending-lines', 'dashboard']) void qc.invalidateQueries({ queryKey: [k] });
       navigate('/trips');
     },
@@ -406,6 +459,12 @@ export function TripEditorPage() {
 
   const carrierIds = carrierQ.data?.map((c) => c.id);
   const carrierOpts = carriers.options([h.carrierId]).filter((o) => !carrierIds || carrierIds.includes(Number(o.value)) || Number(o.value) === h.carrierId);
+  // Tuyến đang lưu mà báo giá hiện tại không còn (chuyến cũ, đổi ngày lập): vẫn hiện để không mất giá trị
+  const missing = (id: number | null, inList: boolean) => (id && !inList ? [{ value: String(id), label: routesQ.data ? `${locations.name(id)} (không có trong báo giá)` : locations.name(id) }] : []);
+  const fromList = [...new Map(carrierRoutes.map((r) => [r.fromLocationId, r.fromName])).entries()].map(([id, name]) => ({ value: String(id), label: name }));
+  const fromOpts = [...fromList, ...missing(h.fromLocationId, fromList.some((o) => Number(o.value) === h.fromLocationId))];
+  const toList = carrierRoutes.filter((r) => r.fromLocationId === h.fromLocationId).map((r) => ({ value: String(r.toLocationId), label: r.toName }));
+  const toOpts = [...toList, ...missing(h.toLocationId, toList.some((o) => Number(o.value) === h.toLocationId))];
   const capacityOpts = (activeOffers?.routes ?? []).map((r) => ({ value: r.capacity, label: `${r.capacity} · ${fmtMoney(r.price)} đ` }));
   if (h.capacity && !capacityOpts.some((o) => sameCapacity(o.value, h.capacity)))
     capacityOpts.push({ value: h.capacity, label: activeOffers ? `${h.capacity} (không có trong báo giá mới nhất)` : `${h.capacity} · ${fmtMoney(activeQuote?.price)} đ` });
@@ -437,11 +496,6 @@ export function TripEditorPage() {
                 Xóa
               </Button>
             )}
-            <Tooltip label="Tính lại theo giá cước đang dùng (không lấy lại báo giá)">
-              <Button variant="light" leftSection={<IconCalculator size={16} />} onClick={() => notifyOk(`Đã tính: tổng tiền ${fmtMoney(calc.totalAmount)} đ.`)}>
-                Tính toán
-              </Button>
-            </Tooltip>
             <Button leftSection={<IconDeviceFloppy size={16} />} loading={save.isPending} onClick={() => save.mutate()}>
               Lưu
             </Button>
@@ -469,13 +523,15 @@ export function TripEditorPage() {
             <DateInput label="Ngày lập" required valueFormat="DD/MM/YYYY" value={h.tripDate} onChange={(v) => setH({ ...h, tripDate: v })} description="Lấy báo giá mới nhất tại ngày này" />
           </Grid.Col>
           <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-            <Select label="Trạng thái" required allowDeselect={false} data={toOptions(TRIP_STATUS)} value={String(h.status)} onChange={(v) => v && setH({ ...h, status: Number(v) })} />
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-            <TextInput label="Nơi đi" value={route ? locations.name(route.fromId) : ''} placeholder="Theo yêu cầu book xe" readOnly className="readonly-input" />
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-            <TextInput label="Nơi đến" value={route ? locations.name(route.toId) : ''} placeholder="Theo yêu cầu book xe" readOnly className="readonly-input" />
+            <Select
+              label="Trạng thái"
+              required
+              allowDeselect={false}
+              data={toOptions(TRIP_STATUS)}
+              value={String(h.status)}
+              onChange={(v) => v && setH({ ...h, status: Number(v) })}
+              description={h.status === TRIP_NEW ? 'Chưa xác nhận dòng nào; chuyến khác vẫn lấy được các dòng' : 'Các dòng của chuyến được xác nhận'}
+            />
           </Grid.Col>
           <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
             <IdSelect
@@ -484,8 +540,30 @@ export function TripEditorPage() {
               data={carrierOpts}
               value={h.carrierId}
               onChange={changeCarrier}
-              placeholder={route ? undefined : 'Lấy dữ liệu yêu cầu trước'}
-              description={route && carrierIds ? `${carrierIds.length} nhà cung cấp có báo giá cho tuyến này` : undefined}
+              description={carrierIds ? `${carrierIds.length} nhà cung cấp có báo giá đã duyệt tại ngày lập` : undefined}
+            />
+          </Grid.Col>
+          <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
+            <IdSelect
+              label="Nơi đi"
+              required
+              data={fromOpts}
+              value={h.fromLocationId}
+              onChange={changeFrom}
+              disabled={!h.carrierId}
+              placeholder={h.carrierId ? undefined : 'Chọn nhà cung cấp trước'}
+              description={h.carrierId && routesQ.data ? `${fromList.length} nơi đi trong báo giá` : undefined}
+            />
+          </Grid.Col>
+          <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
+            <IdSelect
+              label="Nơi đến"
+              required
+              data={toOpts}
+              value={h.toLocationId}
+              onChange={changeTo}
+              disabled={!h.carrierId || !h.fromLocationId}
+              placeholder={h.fromLocationId ? undefined : 'Chọn nơi đi trước'}
             />
           </Grid.Col>
           <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
@@ -500,6 +578,7 @@ export function TripEditorPage() {
                 if (!activeOffers && !quoting && route && h.carrierId && h.tripDate) void loadOffers(h);
               }}
               disabled={!route || !h.carrierId}
+              placeholder={route ? undefined : 'Chọn nơi đi, nơi đến trước'}
               rightSection={quoting ? <Loader size={14} /> : undefined}
               error={noRate ? 'Nhà cung cấp chưa có báo giá đã duyệt cho tuyến này tại ngày lập' : undefined}
             />
@@ -526,9 +605,17 @@ export function TripEditorPage() {
             <TextInput label="Biển số xe" maxLength={30} value={h.plateNo} onChange={(e) => setH({ ...h, plateNo: e.currentTarget.value })} />
           </Grid.Col>
           <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
+            <IdSelect
+              label="Công ty xuất hóa đơn"
+              data={invoiceCompanies.options([h.invoiceCompanyId])}
+              value={h.invoiceCompanyId}
+              onChange={(v) => setH({ ...h, invoiceCompanyId: v })}
+            />
+          </Grid.Col>
+          <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
             <TextInput label="Số hóa đơn" maxLength={50} value={h.invoiceNo} onChange={(e) => setH({ ...h, invoiceNo: e.currentTarget.value })} />
           </Grid.Col>
-          <Grid.Col span={12}>
+          <Grid.Col span={{ base: 12, md: 9 }}>
             <Textarea label="Ghi chú" autosize minRows={1} maxRows={4} maxLength={1000} value={h.note} onChange={(e) => setH({ ...h, note: e.currentTarget.value })} />
           </Grid.Col>
         </Grid>
@@ -537,7 +624,7 @@ export function TripEditorPage() {
             ? `Báo giá đang dùng: hiệu lực từ ${fmtDate(activeQuote.validFrom)}${activeQuote.validTo ? ` đến ${fmtDate(activeQuote.validTo)}` : ''}, lấy theo ngày lập ${fmtDate(activeQuote.tripDate)}. Giá lưu theo chuyến, chỉ đổi khi bấm Lấy báo giá.`
             : route && h.carrierId
               ? 'Chưa lấy báo giá cho nhà cung cấp, tuyến và tải trọng này: bấm Lấy báo giá.'
-              : 'Lấy dữ liệu yêu cầu book xe, chọn nhà cung cấp: hệ thống lấy báo giá đã duyệt mới nhất tại ngày lập.'}
+              : 'Chọn nhà cung cấp → nơi đi, nơi đến → tải trọng: hệ thống lấy giá cước và chi phí trong báo giá đã duyệt mới nhất tại ngày lập.'}
           {quoteStale && ' Ngày lập đã đổi so với lúc lấy báo giá: bấm Lấy báo giá nếu muốn áp giá theo ngày mới.'}
         </Text>
       </Panel>
@@ -576,6 +663,7 @@ export function TripEditorPage() {
                 <th>Mã yêu cầu</th>
                 <th>Người yêu cầu</th>
                 <th>Khách hàng</th>
+                <th>Tuyến của dòng</th>
                 <th>Số kiện</th>
                 <th>Kg</th>
                 <th>m³</th>
@@ -605,12 +693,22 @@ export function TripEditorPage() {
                   <tr key={l.bookingLineId}>
                     <td className="ro">{i + 1}</td>
                     <td className="ro">
-                      <Text component={Link} to={`/bookings/${l.bookingId}`} size="sm" c="blue">
-                        {l.bookingCode}
-                      </Text>
+                      <Group gap={4} wrap="nowrap">
+                        <Text component={Link} to={`/bookings/${l.bookingId}`} size="sm" c="blue">
+                          {l.bookingCode}
+                        </Text>
+                        {l.confirmedTripCode && (
+                          <Tooltip label={`Dòng đã xác nhận booking ở chuyến ${l.confirmedTripCode}: gỡ khỏi chuyến này trước khi chuyển Đang booking`}>
+                            <IconAlertTriangle size={16} color="var(--mantine-color-orange-7)" />
+                          </Tooltip>
+                        )}
+                      </Group>
                     </td>
                     <td className="ro">{l.requesterName}</td>
                     <td className="ro">{l.customerName}</td>
+                    <td className="ro">
+                      {l.fromName} → {l.toName}
+                    </td>
                     <td className="ro num">{fmtNum(l.packages)}</td>
                     <td className="ro num">{fmtNum(l.weightKg)}</td>
                     <td className="ro num">{fmtNum(l.volumeM3)}</td>
@@ -643,7 +741,7 @@ export function TripEditorPage() {
                       <b>{fmtMoney(c?.allocatedAmount)}</b>
                     </td>
                     <td>
-                      <Tooltip label="Gỡ khỏi chuyến (yêu cầu trở về Chờ xác nhận book xe khi lưu)">
+                      <Tooltip label="Gỡ khỏi chuyến (dòng trở về Chờ xác nhận khi lưu)">
                         <ActionIcon variant="subtle" color="red" onClick={() => setLines(lines.filter((x) => x.bookingLineId !== l.bookingLineId))}>
                           <IconTrash size={16} />
                         </ActionIcon>
@@ -654,8 +752,8 @@ export function TripEditorPage() {
               })}
               {!lines.length && (
                 <tr>
-                  <td colSpan={20} style={{ textAlign: 'center', color: '#868e96', padding: 16 }}>
-                    Chưa có yêu cầu. Bấm <b>Lấy dữ liệu</b> để chọn các yêu cầu đang chờ xác nhận book xe.
+                  <td colSpan={21} style={{ textAlign: 'center', color: '#868e96', padding: 16 }}>
+                    Chưa có yêu cầu. Bấm <b>Lấy dữ liệu</b> để chọn các dòng yêu cầu đang chờ xác nhận.
                   </td>
                 </tr>
               )}
@@ -663,7 +761,7 @@ export function TripEditorPage() {
             {lines.length > 0 && (
               <tfoot>
                 <tr>
-                  <td colSpan={4}>Tổng cộng</td>
+                  <td colSpan={5}>Tổng cộng</td>
                   <td className="num">{fmtNum(sum('packages'))}</td>
                   <td className="num">{fmtNum(sum('weightKg'))}</td>
                   <td className="num">{fmtNum(sum('volumeM3'))}</td>
@@ -777,7 +875,7 @@ export function TripEditorPage() {
         </Text>
       </Panel>
 
-      {picking && <PickBookingModal opened onClose={() => setPicking(false)} onPick={pick} route={route} exclude={lines.map((l) => l.bookingLineId)} />}
+      {picking && <PickBookingModal opened onClose={() => setPicking(false)} onPick={pick} exclude={lines.map((l) => l.bookingLineId)} />}
     </>
   );
 }

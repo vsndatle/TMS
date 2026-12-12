@@ -3,7 +3,7 @@
 // Dùng: npm run seed   (migrate cũng gọi khi SEED_SAMPLE_DATA bật)
 import type { Kysely } from 'kysely';
 import { hashPassword } from '../src/auth/auth.service';
-import { BookingStatus, TripStatus } from '../src/booking/booking-status';
+import { BookingStatus, LineStatus, TripStatus } from '../src/booking/booking-status';
 import { today } from '../src/common/util';
 import { env } from '../src/config/env';
 import { createDb, nextCatalogCode, nextDocCode } from '../src/database/db';
@@ -25,6 +25,10 @@ const CUSTOMERS: [string, string][] = [['ASICS', 'ASICS'], ['WITT', 'Witt'], ['E
 const UNITS: [string, string][] = [
   ['VSN', 'VSN'], ['VAC', 'VAC'], ['VSNPM', 'VSNPM'], ['VDC', 'VDC'], ['VSNDN', 'VSNDN'], ['VSNNT', 'VSNNT'], ['VSNPY', 'VSNPY'], ['TIENHOA', 'Tiến Hòa'],
   ['BMPY', 'BMPY'], ['TRUONGPHUC', 'Trường Phúc'], ['THIENMY', 'Thiên Mỹ'], ['BGLGG', 'Bắc Giang LGG'], ['QUANGTHAI', 'Quang Thái'], ['THIENBINH', 'Thiên Bình'],
+];
+/** Công ty xuất hóa đơn mẫu (thật: mã theo BRAVO, người dùng cung cấp) */
+const INVOICE_COMPANIES: [string, string, string | null][] = [
+  ['VSN', 'Công ty VSN', null], ['VDC', 'Công ty VDC', null], ['VAC', 'Công ty VAC', null],
 ];
 /** [NCC, nơi đi, nơi đến, km, tải trọng, giá cước, chi phí đi kèm [loại, điểm dừng, giá]] */
 const ROUTES: [string, string, string, number, string, number, [string, string | null, number][]][] = [
@@ -116,6 +120,12 @@ export async function runSeed(db: Db) {
       unit.set(c, r.Id);
     }
 
+    const invoiceCompanies: number[] = [];
+    for (const [c, n, tax] of INVOICE_COMPANIES) {
+      const r = await trx.insertInto('InvoiceCompany').values({ Code: c, Name: n, TaxCode: tax, CreatedBy: by, UpdatedBy: by }).output('inserted.Id').executeTakeFirstOrThrow();
+      invoiceCompanies.push(r.Id);
+    }
+
     // Báo giá đã duyệt: mỗi nhà cung cấp một báo giá hiệu lực từ đầu năm
     const cards = new Map<string, number>();
     for (const [ncc, from, to, km, cap, price, costs] of ROUTES) {
@@ -175,8 +185,8 @@ export async function runSeed(db: Db) {
     const rand = rng(2026);
     const pick = <T>(a: T[]) => a[Math.floor(rand() * a.length)];
 
-    /** Tạo một yêu cầu book xe với các dòng cùng tuyến, trạng thái cho trước */
-    async function booking(date: string, from: string, to: string, nLines: number, status: number) {
+    /** Tạo một yêu cầu book xe với các dòng cùng tuyến, trạng thái header và dòng cho trước */
+    async function booking(date: string, from: string, to: string, nLines: number, status: number, lineStatus: number) {
       const req = pick(requesters);
       const code = await nextDocCode(trx, 'YC', date);
       const priority = 1 + Math.floor(rand() * 3);
@@ -205,7 +215,7 @@ export async function runSeed(db: Db) {
             ExpectedDate: addDays(date, 1 + Math.floor(rand() * 3)),
             ReceiverName: pick(['Phạm Văn Dũng', 'Hoàng Thị Em', 'Nguyễn Văn Phúc', null]),
             ReceiverPhone: pick(['0905333444', '0906444555', null]),
-            Status: status,
+            Status: lineStatus,
           })
           .output('inserted.Id')
           .executeTakeFirstOrThrow();
@@ -247,6 +257,7 @@ export async function runSeed(db: Db) {
           PickupDate: date,
           DropDate: addDays(date, 1),
           InvoiceNo: status === TripStatus.RECEIVED ? `HD${date.replace(/-/g, '').slice(2)}${Math.floor(rand() * 90 + 10)}` : null,
+          InvoiceCompanyId: status === TripStatus.RECEIVED ? pick(invoiceCompanies) : null,
           Note: null,
           CostTotal: calc.costTotal,
           SurchargeTotal: calc.surchargeTotal,
@@ -305,22 +316,22 @@ export async function runSeed(db: Db) {
       for (let k = 0; k < n; k++) {
         const plan = pick(TRIP_PLANS);
         const day = `${year}-${String(m).padStart(2, '0')}-${String(1 + Math.floor(rand() * 27)).padStart(2, '0')}`;
-        const b = await booking(addDays(day, -1), plan[1], plan[2], plan[4].length, BookingStatus.RECEIVED);
+        const b = await booking(addDays(day, -1), plan[1], plan[2], plan[4].length, BookingStatus.DONE, LineStatus.RECEIVED);
         await trip(day, plan, TripStatus.RECEIVED, b.lines, plan[0] === 'MTV TĐ' || rand() < 0.2);
       }
     }
     // Tháng này: một chuyến đã nhận, một chuyến đang booking, các yêu cầu đang chờ xác nhận để thử "Lấy dữ liệu"
     const d1 = addDays(now, -5);
-    const b1 = await booking(addDays(d1, -1), 'Công ty VSN', 'Công ty VDC', 1, BookingStatus.RECEIVED);
+    const b1 = await booking(addDays(d1, -1), 'Công ty VSN', 'Công ty VDC', 1, BookingStatus.DONE, LineStatus.RECEIVED);
     await trip(d1, TRIP_PLANS[0], TripStatus.RECEIVED, b1.lines, false);
     const d2 = addDays(now, -1);
-    const b2 = await booking(addDays(d2, -1), 'Công ty VSN', 'Công ty VSNPY', 2, BookingStatus.BOOKING);
+    const b2 = await booking(addDays(d2, -1), 'Công ty VSN', 'Công ty VSNPY', 2, BookingStatus.CONFIRMED, LineStatus.CONFIRMED);
     await trip(d2, TRIP_PLANS[7], TripStatus.BOOKING, b2.lines, true);
-    await booking(now, 'Công ty VSN', 'Công ty VDC', 2, BookingStatus.WAITING);
-    await booking(now, 'Công ty VSN', 'Công ty VDC', 1, BookingStatus.WAITING);
-    await booking(now, 'Cảng Cát Lái', 'Công ty VSN', 2, BookingStatus.WAITING);
-    await booking(now, 'Công ty VSN', 'Công ty VSNPY', 1, BookingStatus.WAITING);
-    await booking(now, 'Công ty VSN', 'Công ty VAC', 1, BookingStatus.NEW);
+    await booking(now, 'Công ty VSN', 'Công ty VDC', 2, BookingStatus.WAITING, LineStatus.WAITING);
+    await booking(now, 'Công ty VSN', 'Công ty VDC', 1, BookingStatus.WAITING, LineStatus.WAITING);
+    await booking(now, 'Cảng Cát Lái', 'Công ty VSN', 2, BookingStatus.WAITING, LineStatus.WAITING);
+    await booking(now, 'Công ty VSN', 'Công ty VSNPY', 1, BookingStatus.WAITING, LineStatus.WAITING);
+    await booking(now, 'Công ty VSN', 'Công ty VAC', 1, BookingStatus.NEW, LineStatus.NEW);
   });
   console.log('Đã nạp dữ liệu mẫu. Tài khoản mẫu: dieuphoi (điều phối), yeucau, yeucau2 (người yêu cầu); mật khẩu như admin.');
 }

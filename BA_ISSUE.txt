@@ -1,0 +1,15 @@
+Khách hàng, đơn vị hạch toán, nhà cung cấp: Lấy từ Bravo	
+Yêu cầu book xe 	
+1.Mức độ ưu tiên : Trên header load xuống detail, ở dưới detail cho chọn lại	
+2.Trạng thái : Tạo mới => Chờ xác nhận => Xác nhận booking 1 phần => Xác nhận booking toàn phần => Hoàn thành 1 phần => Hoàn thành 	
+Khi ở màn hình chuyến vận chuyển, chuyển sang trạng thái đang booking, các dòng dữ liệu lấy từ phiếu yêu cầu book xe sẽ được cập nhật về xác nhận booking ( ở dưới detail ) 	
+Trạng thái ở trên header sẽ chuyển về xác nhận booking toàn phần nếu các dòng ở detail đều ở trạng thái xác nhận booking, chuyển về xác nhận booking 1 phần nếu có tồn tại dòng ở trạng thái chờ xác nhận	
+Khi ở màn hình chuyến vận chuyển, chuyển sang trạng thái đã nhận hàng, sẽ cập nhật lại trạng thái ở màn hình yêu cầu book xe 	
+Cập nhật lại hoàn thành khi các dòng book đều ở trạng thái đã nhận hàng, ở trạng thái hoàn thành 1 phần khi tồn tại dòng khác trạng thái đã nhận hàng	
+3. Điều chỉnh lại bố cục phần điều kiện lọc : Từ ngày đến ngày đang bị tách nhau ra dòng trên dòng dưới	
+Chuyến vận chuyển	
+1. Điều chỉnh lại, cho chọn nhà cung cấp lấy từ tuyến và giá cước, khi chọn nhà cung cấp sẽ load ra nơi đi nơi đến, chọn nơi đi nơi đến load ra tải trọng cho chọn được các thông tin trên sẽ load ra giá cước	
+2. Lấy dữ liệu: Chưa cần ràng buộc nơi đi nơi đến, lấy ra những dòng  detail yêu cầu book xe đang ở trạng thái chờ xác nhận	
+3. Dựa theo thông tin nhà cung cấp + Nơi đi nơi đến + Trọng lượng => Load ra danh sách chi phí 	
+4. Thêm công ty xuất hóa đơn	
+5. Ẩn đi nút tính toán	

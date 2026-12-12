@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { api } from './api';
 
-export type CatalogKind = 'customers' | 'locations' | 'cost-types' | 'carriers' | 'accounting-units';
+export type CatalogKind = 'customers' | 'locations' | 'cost-types' | 'carriers' | 'accounting-units' | 'invoice-companies';
 
 export interface CatalogItem {
   id: number;

@@ -41,6 +41,8 @@ interface CostLine {
   stopLocationId: number | null;
   costTypeId: number | null;
   price: number | string;
+  /** Trống: áp mọi tải trọng của tuyến */
+  capacity: string | null;
 }
 interface CardForm {
   id: number | null;
@@ -68,13 +70,13 @@ interface CardDetail {
   usedTrips: number;
   version: number;
   routes: { fromLocationId: number; toLocationId: number; km: number; capacity: string; price: number }[];
-  costs: { fromLocationId: number; toLocationId: number; stopLocationId: number | null; costTypeId: number; price: number | null }[];
+  costs: { fromLocationId: number; toLocationId: number; stopLocationId: number | null; costTypeId: number; price: number | null; capacity: string | null }[];
 }
 
 let seq = 1;
 const nextKey = () => seq++;
 const newRoute = (): RouteLine => ({ key: nextKey(), fromLocationId: null, toLocationId: null, km: '', capacity: '', price: '' });
-const newCost = (): CostLine => ({ key: nextKey(), fromLocationId: null, toLocationId: null, stopLocationId: null, costTypeId: null, price: '' });
+const newCost = (): CostLine => ({ key: nextKey(), fromLocationId: null, toLocationId: null, stopLocationId: null, costTypeId: null, price: '', capacity: null });
 const emptyForm = (): CardForm => ({ id: null, carrierId: null, validFrom: todayStr(), validTo: null, note: '', status: 1, approvedBy: null, approvedAt: null, usedTrips: 0, routes: [newRoute()], costs: [] });
 
 /** Ngày sau một ngày 'YYYY-MM-DD' */
@@ -285,7 +287,7 @@ function RateCardModal({
       });
       const costs = form.costs.map((c, i) => {
         if (!c.fromLocationId || !c.toLocationId || !c.costTypeId) throw new Error(`Chi phí dòng ${i + 1}: nhập đủ nơi đi, nơi đến, loại chi phí.`);
-        return { fromLocationId: c.fromLocationId, toLocationId: c.toLocationId, stopLocationId: c.stopLocationId, costTypeId: c.costTypeId, price: toNum(c.price) };
+        return { fromLocationId: c.fromLocationId, toLocationId: c.toLocationId, stopLocationId: c.stopLocationId, costTypeId: c.costTypeId, price: toNum(c.price), capacity: c.capacity };
       });
       const body = { carrierId: form.carrierId, validFrom: form.validFrom, validTo: form.validTo, note: form.note, routes, costs, version: form.version, approve };
       return form.id ? api(`/rate-cards/${form.id}`, { method: 'PUT', body }) : api(`/rate-cards`, { method: 'POST', body });
@@ -319,6 +321,11 @@ function RateCardModal({
   });
 
   const locOpts = locations.options([...form.routes.flatMap((r) => [r.fromLocationId, r.toLocationId]), ...form.costs.flatMap((c) => [c.fromLocationId, c.toLocationId, c.stopLocationId])]);
+  /** Tải trọng chọn được cho dòng chi phí: các tải trọng của tuyến cùng nơi đi, nơi đến trong báo giá (máy chủ kiểm lại khi lưu) */
+  const capacityOpts = (c: CostLine) => {
+    const caps = form.routes.filter((r) => r.fromLocationId === c.fromLocationId && r.toLocationId === c.toLocationId).map((r) => r.capacity.trim()).filter(Boolean);
+    return [...new Set([...caps, ...(c.capacity ? [c.capacity] : [])])];
+  };
   const title = ro ? 'Xem báo giá (đã duyệt)' : form.id ? 'Sửa báo giá nháp' : 'Thêm báo giá';
 
   return (
@@ -403,7 +410,7 @@ function RateCardModal({
         </Tabs.Panel>
         <Tabs.Panel value="costs" pt="sm">
           <Text size="xs" c="dimmed" mb={6}>
-            Chi phí cấu hình theo chặng (nơi đi → nơi đến của chuyến): khi lấy báo giá cho chuyến sẽ tự điền vào phần chi phí phát sinh. Địa điểm dừng không bắt buộc.
+            Chi phí cấu hình theo chặng (nơi đi → nơi đến của chuyến) và tải trọng: khi chuyến chọn nhà cung cấp, tuyến, tải trọng thì chi phí khớp được tự điền vào phần chi phí phát sinh. Tải trọng để trống: áp mọi tải trọng. Địa điểm dừng không bắt buộc.
           </Text>
           <ScrollArea.Autosize mah="48vh" type="auto">
             <table className="edit-grid">
@@ -414,6 +421,7 @@ function RateCardModal({
                   <th className="req" style={{ minWidth: 170 }}>Nơi đến</th>
                   <th style={{ minWidth: 170 }}>Địa điểm dừng</th>
                   <th className="req" style={{ minWidth: 190 }}>Loại chi phí</th>
+                  <th style={{ width: 140 }}>Tải trọng</th>
                   <th style={{ width: 150 }}>Giá</th>
                   {!ro && <th style={{ width: 44 }} />}
                 </tr>
@@ -435,6 +443,17 @@ function RateCardModal({
                       <IdSelect data={costTypes.options([c.costTypeId])} value={c.costTypeId} onChange={(v) => setCost(c.key, { costTypeId: v })} disabled={ro} />
                     </td>
                     <td>
+                      <Select
+                        data={capacityOpts(c)}
+                        value={c.capacity}
+                        onChange={(v) => setCost(c.key, { capacity: v })}
+                        clearable
+                        placeholder="Mọi tải trọng"
+                        nothingFoundMessage="Chưa có tuyến cùng nơi đi, nơi đến"
+                        disabled={ro}
+                      />
+                    </td>
+                    <td>
                       <NumberInput min={0} decimalScale={2} value={c.price} onChange={(v) => setCost(c.key, { price: v })} disabled={ro} />
                     </td>
                     {!ro && (
@@ -448,7 +467,7 @@ function RateCardModal({
                 ))}
                 {!form.costs.length && (
                   <tr>
-                    <td colSpan={7} style={{ textAlign: 'center', color: '#868e96', padding: 12 }}>
+                    <td colSpan={8} style={{ textAlign: 'center', color: '#868e96', padding: 12 }}>
                       Chưa có chi phí
                     </td>
                   </tr>

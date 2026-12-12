@@ -1,13 +1,12 @@
 import { Button, Group, Select, Text, TextInput } from '@mantine/core';
-import { DateInput } from '@mantine/dates';
 import { IconFileSpreadsheet, IconSearch } from '@tabler/icons-react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { DataTable, IdSelect, PageHeader, Panel, StatusBadge, notifyError, type Column } from '../components/ui';
+import { DataTable, DateRangeInput, IdSelect, PageHeader, Panel, StatusBadge, notifyError, type Column } from '../components/ui';
 import { api, download, qs, type Paged } from '../lib/api';
 import { useCatalog } from '../lib/catalogs';
-import { BOOKING_STATUS, PRIORITY, toOptions } from '../lib/constants';
+import { LINE_STATUS, PRIORITY, toOptions } from '../lib/constants';
 import { fmtDate, fmtMoney, fmtNum } from '../lib/format';
 import { isDispatcher, useSession } from '../lib/session';
 
@@ -108,7 +107,9 @@ export function BookingDetailReportPage() {
     }
   };
 
-  const date = (k: keyof Filter, label: string) => <DateInput label={label} valueFormat="DD/MM/YYYY" clearable value={f[k] as string | null} onChange={(v) => setF({ ...f, [k]: v })} w={140} />;
+  const range = (from: 'requestFrom' | 'readyFrom' | 'expectedFrom', to: 'requestTo' | 'readyTo' | 'expectedTo', label: string) => (
+    <DateRangeInput label={label} from={f[from]} to={f[to]} onChange={(a, b) => setF({ ...f, [from]: a, [to]: b })} w={130} />
+  );
   const text = (k: keyof Filter, label: string, w = 170) => (
     <TextInput label={label} value={f[k] as string} onChange={(e) => setF({ ...f, [k]: e.currentTarget.value })} onKeyDown={(e) => e.key === 'Enter' && apply()} w={w} />
   );
@@ -157,7 +158,7 @@ export function BookingDetailReportPage() {
     { key: 'prio', title: 'Ưu tiên', render: (r) => <StatusBadge map={PRIORITY} value={r.priority} />, width: 110 },
     { key: 'unit', title: 'Đơn vị hạch toán', render: (r) => r.accountingUnit ?? '', minWidth: 150 },
     { key: 'amount', title: 'Thành tiền', render: (r) => fmtMoney(r.amount), align: 'right', width: 120 },
-    { key: 'status', title: 'Trạng thái', render: (r) => <StatusBadge map={BOOKING_STATUS} value={r.status} />, width: 170 },
+    { key: 'status', title: 'Trạng thái dòng', render: (r) => <StatusBadge map={LINE_STATUS} value={r.status} />, width: 150 },
     { key: 'note', title: 'Ghi chú', render: (r) => r.note ?? '', minWidth: 200 },
   ];
 
@@ -174,14 +175,11 @@ export function BookingDetailReportPage() {
       />
       <Panel title="Điều kiện lọc">
         <Group align="flex-end" wrap="wrap">
-          {date('requestFrom', 'Ngày yêu cầu từ')}
-          {date('requestTo', 'Đến ngày')}
-          {date('readyFrom', 'Ngày xong hàng từ')}
-          {date('readyTo', 'Đến ngày')}
-          {date('expectedFrom', 'Ngày mong muốn từ')}
-          {date('expectedTo', 'Đến ngày')}
+          {range('requestFrom', 'requestTo', 'Ngày yêu cầu')}
+          {range('readyFrom', 'readyTo', 'Ngày xong hàng')}
+          {range('expectedFrom', 'expectedTo', 'Ngày mong muốn hàng về')}
           <IdSelect label="Nhà cung cấp" data={carriers.options()} value={f.carrierId} onChange={(v) => setF({ ...f, carrierId: v })} w={200} />
-          <Select label="Trạng thái" clearable data={toOptions(BOOKING_STATUS)} value={f.status} onChange={(v) => setF({ ...f, status: v })} w={190} />
+          <Select label="Trạng thái dòng" clearable data={toOptions(LINE_STATUS)} value={f.status} onChange={(v) => setF({ ...f, status: v })} w={170} />
           {text('requester', 'Người yêu cầu')}
           {text('customer', 'Khách hàng')}
           {text('from', 'Nơi đi', 140)}

@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { AuthUser } from '../auth/auth.types';
-import { BookingStatus, lineStatusForTrip, refreshBookingHeaders, setLineStatus } from '../booking/booking-status';
+import { LineStatus, TripStatus, syncLineStatuses } from '../booking/booking-status';
 import { Errors } from '../common/app.exception';
 import { clampPage, clampPageSize, likeText, ymd, type Paged } from '../common/util';
 import { DB } from '../database/database.module';
@@ -33,7 +33,8 @@ export class TripService {
       .selectFrom('Trip as t')
       .innerJoin('Carrier as ca', 'ca.Id', 't.CarrierId')
       .innerJoin('Location as lf', 'lf.Id', 't.FromLocationId')
-      .innerJoin('Location as lt', 'lt.Id', 't.ToLocationId');
+      .innerJoin('Location as lt', 'lt.Id', 't.ToLocationId')
+      .leftJoin('InvoiceCompany as ic', 'ic.Id', 't.InvoiceCompanyId');
     if (f.q?.trim()) {
       const t = likeText(f.q);
       qb = qb.where((eb) => eb.or([eb('t.Code', 'like', t), eb('t.PlateNo', 'like', t), eb('t.DriverName', 'like', t), eb('t.InvoiceNo', 'like', t), eb('t.Note', 'like', t)]));
@@ -64,6 +65,8 @@ export class TripService {
         't.SurchargeTotal',
         't.TotalAmount',
         't.CreatorName',
+        't.InvoiceNo',
+        'ic.Name as InvoiceCompanyName',
         (eb) => eb.selectFrom('TripBooking as tb').select((e) => e.fn.countAll<number>().as('n')).whereRef('tb.TripId', '=', 't.Id').as('BookingCount'),
       ])
       .orderBy('t.TripDate', 'desc')
@@ -88,6 +91,8 @@ export class TripService {
         surchargeTotal: r.SurchargeTotal,
         totalAmount: r.TotalAmount,
         creatorName: r.CreatorName,
+        invoiceNo: r.InvoiceNo,
+        invoiceCompanyName: r.InvoiceCompanyName,
         bookingCount: Number(r.BookingCount ?? 0),
       })),
       total: Number(agg?.n ?? 0),
@@ -132,6 +137,18 @@ export class TripService {
       .where('tb.TripId', '=', id)
       .orderBy('tb.LineNo')
       .execute();
+    // Dòng đã được chuyến khác xác nhận (chuyến này còn Tạo mới): màn hình cảnh báo, lưu chuyến Đang booking sẽ bị chặn
+    const lineIds = bookings.map((b) => b.BookingLineId);
+    const elsewhere = lineIds.length
+      ? await this.db
+          .selectFrom('TripBooking as tb')
+          .innerJoin('Trip as t', 't.Id', 'tb.TripId')
+          .select(['tb.BookingLineId', 't.Code'])
+          .where('tb.BookingLineId', 'in', lineIds)
+          .where('t.Id', '<>', id)
+          .where('t.Status', '<>', TripStatus.NEW)
+          .execute()
+      : [];
     const costs = await this.db.selectFrom('TripCost').selectAll().where('TripId', '=', id).orderBy('LineNo').execute();
     const card = t.RateCardId ? await this.db.selectFrom('RateCard').select(['ValidFrom', 'ValidTo']).where('Id', '=', t.RateCardId).executeTakeFirst() : undefined;
     return {
@@ -155,6 +172,7 @@ export class TripService {
       pickupDate: ymd(t.PickupDate),
       dropDate: ymd(t.DropDate),
       invoiceNo: t.InvoiceNo,
+      invoiceCompanyId: t.InvoiceCompanyId,
       note: t.Note,
       costTotal: t.CostTotal,
       surchargeTotal: t.SurchargeTotal,
@@ -191,6 +209,7 @@ export class TripService {
         surchargeAmount: b.SurchargeAmount,
         accountingUnitId: b.AccountingUnitId,
         allocatedAmount: b.AllocatedAmount,
+        confirmedTripCode: elsewhere.find((e) => e.BookingLineId === b.BookingLineId)?.Code ?? null,
       })),
       costs: costs.map((c) => ({
         fromLocationId: c.FromLocationId,
@@ -210,7 +229,7 @@ export class TripService {
 
   async create(dto: TripDto, user: AuthUser) {
     return this.db.transaction().execute(async (trx) => {
-      const prepared = await this.prepare(trx, dto, null);
+      const prepared = await this.prepare(trx, dto, null, []);
       const code = await nextDocCode(trx, 'VC', dto.tripDate);
       const r = await trx
         .insertInto('Trip')
@@ -218,7 +237,7 @@ export class TripService {
         .output('inserted.Id')
         .executeTakeFirstOrThrow();
       await this.writeLines(trx, r.Id, dto, prepared);
-      await this.syncBookings(trx, [], prepared.lineIds, dto.status);
+      await syncLineStatuses(trx, prepared.lineIds);
       return { id: r.Id, code };
     });
   }
@@ -230,7 +249,7 @@ export class TripService {
       if (!t) throw Errors.notFound('Chuyến vận chuyển');
       if (t.Version !== dto.version) throw Errors.stale();
       const before = (await trx.selectFrom('TripBooking').select('BookingLineId').where('TripId', '=', id).execute()).map((r) => r.BookingLineId);
-      const prepared = await this.prepare(trx, dto, id);
+      const prepared = await this.prepare(trx, dto, id, before);
       await trx
         .updateTable('Trip')
         .set((eb) => ({ ...prepared.header, UpdatedBy: user.username, UpdatedAt: new Date(), Version: eb('Version', '+', 1) }))
@@ -239,7 +258,8 @@ export class TripService {
       await trx.deleteFrom('TripBooking').where('TripId', '=', id).execute();
       await trx.deleteFrom('TripCost').where('TripId', '=', id).execute();
       await this.writeLines(trx, id, dto, prepared);
-      await this.syncBookings(trx, before, prepared.lineIds, dto.status);
+      // Dòng bị gỡ về Chờ xác nhận (trừ khi đã được chuyến khác xác nhận); dòng trong chuyến theo trạng thái chuyến
+      await syncLineStatuses(trx, [...before, ...prepared.lineIds]);
     });
   }
 
@@ -248,51 +268,73 @@ export class TripService {
       const before = (await trx.selectFrom('TripBooking').select('BookingLineId').where('TripId', '=', id).execute()).map((r) => r.BookingLineId);
       const r = await trx.deleteFrom('Trip').where('Id', '=', id).executeTakeFirst();
       if (Number(r.numDeletedRows) === 0) throw Errors.notFound('Chuyến vận chuyển');
-      await this.syncBookings(trx, before, [], 0);
+      await syncLineStatuses(trx, before);
     });
   }
 
-  /** Kiểm dữ liệu, giữ giá đã lưu hoặc kiểm báo giá mới nhất tại Ngày lập, tính tiền */
-  private async prepare(trx: Trx, dto: TripDto, tripId: number | null) {
+  /**
+   * Kiểm dữ liệu, giữ giá đã lưu hoặc kiểm báo giá mới nhất tại Ngày lập, tính tiền.
+   * Phản hồi BA đợt 1 (11/12/2026): nơi đi, nơi đến của chuyến chọn theo báo giá của nhà cung cấp; dòng yêu cầu không cần cùng tuyến.
+   * Một dòng nằm được trong nhiều chuyến Tạo mới, nhưng chỉ một chuyến Đang booking / Đã nhận hàng.
+   */
+  private async prepare(trx: Trx, dto: TripDto, tripId: number | null, before: number[]) {
     if (dto.pickupDate > dto.dropDate) throw Errors.invalid('Ngày nhận phải trước hoặc bằng ngày hạ.');
+    if (dto.fromLocationId === dto.toLocationId) throw Errors.invalid('Nơi đi và nơi đến của chuyến phải khác nhau.');
     const lineIds = dto.bookings.map((b) => b.bookingLineId);
     if (new Set(lineIds).size !== lineIds.length) throw Errors.invalid('Một dòng yêu cầu book xe bị chọn hai lần.');
     dto.bookings.forEach((b, i) => {
       if (b.pickupDate > b.dropDate) throw Errors.invalid(`Yêu cầu dòng ${i + 1}: ngày nhận hàng phải trước hoặc bằng ngày hạ hàng.`);
     });
 
-    const lines = await trx
-      .selectFrom('BookingRequestLine as l')
-      .leftJoin('TripBooking as tb', 'tb.BookingLineId', 'l.Id')
-      .leftJoin('Trip as t', 't.Id', 'tb.TripId')
-      .select(['l.Id', 'l.FromLocationId', 'l.ToLocationId', 'l.Status', 'l.VolumeM3', 'l.WeightKg', 'tb.TripId', 't.Code as TripCode'])
-      .where('l.Id', 'in', lineIds)
+    // Khóa các dòng đến hết giao dịch (cập nhật giữ nguyên giá trị): hai chuyến lưu cùng lúc có chung dòng phải chờ nhau,
+    // nên không thể có hai chuyến cùng xác nhận một dòng
+    await trx
+      .updateTable('BookingRequestLine')
+      .set((eb) => ({ Status: eb.ref('Status') }))
+      .where('Id', 'in', lineIds)
       .execute();
+    const lines = await trx.selectFrom('BookingRequestLine').select(['Id', 'Status', 'VolumeM3', 'WeightKg']).where('Id', 'in', lineIds).execute();
     if (lines.length !== lineIds.length) throw Errors.invalid('Có dòng yêu cầu book xe không còn tồn tại. Hãy lấy dữ liệu lại.');
     const byId = new Map(lines.map((l) => [l.Id, l]));
+    const had = new Set(before);
     for (const l of lines) {
-      if (l.TripId !== null && l.TripId !== tripId) throw Errors.conflict('LINE_TAKEN', `Có dòng yêu cầu đã được xếp vào chuyến ${l.TripCode}. Hãy lấy dữ liệu lại.`);
-      if (l.TripId === null && l.Status !== BookingStatus.WAITING) throw Errors.conflict('LINE_NOT_WAITING', 'Có dòng yêu cầu không còn ở trạng thái Chờ xác nhận book xe. Hãy lấy dữ liệu lại.');
+      // Dòng mới thêm vào chuyến phải còn Chờ xác nhận (chưa chuyến nào xác nhận, người yêu cầu chưa hủy)
+      if (!had.has(l.Id) && l.Status !== LineStatus.WAITING) {
+        throw Errors.conflict('LINE_NOT_WAITING', 'Có dòng yêu cầu không còn ở trạng thái Chờ xác nhận (đã được chuyến khác xác nhận, hoặc người yêu cầu đã đổi). Hãy lấy dữ liệu lại.');
+      }
     }
-    const first = lines[0];
-    if (lines.some((l) => l.FromLocationId !== first.FromLocationId || l.ToLocationId !== first.ToLocationId)) {
-      throw Errors.invalid('Chỉ ghép các yêu cầu cùng nơi đi và nơi đến vào một chuyến.');
+    if (dto.status !== TripStatus.NEW) {
+      let qb = trx
+        .selectFrom('TripBooking as tb')
+        .innerJoin('Trip as t', 't.Id', 'tb.TripId')
+        .innerJoin('BookingRequestLine as l', 'l.Id', 'tb.BookingLineId')
+        .innerJoin('BookingRequest as b', 'b.Id', 'l.BookingRequestId')
+        .select(['t.Code', 'b.Code as BookingCode', 'l.LineNo'])
+        .where('tb.BookingLineId', 'in', lineIds)
+        .where('t.Status', '<>', TripStatus.NEW);
+      if (tripId !== null) qb = qb.where('t.Id', '<>', tripId);
+      const taken = await qb.executeTakeFirst();
+      if (taken) {
+        throw Errors.conflict('LINE_TAKEN', `Yêu cầu ${taken.BookingCode} dòng ${taken.LineNo} đã xác nhận booking ở chuyến ${taken.Code}. Gỡ dòng đó khỏi chuyến này rồi lưu lại.`);
+      }
     }
 
     const carrier = await trx.selectFrom('Carrier').select(['Id']).where('Id', '=', dto.carrierId).executeTakeFirst();
     if (!carrier) throw Errors.invalid('Nhà cung cấp không tồn tại.');
-    const route = await this.quote(trx, dto, tripId, first.FromLocationId, first.ToLocationId);
+    const route = await this.quote(trx, dto, tripId, dto.fromLocationId, dto.toLocationId);
+    if (dto.invoiceCompanyId) {
+      const company = await trx.selectFrom('InvoiceCompany').select('Id').where('Id', '=', dto.invoiceCompanyId).executeTakeFirst();
+      if (!company) throw Errors.invalid('Công ty xuất hóa đơn không tồn tại.');
+    }
 
     const unitIds = [...new Set(dto.bookings.map((b) => b.accountingUnitId).filter((x): x is number => !!x))];
     if (unitIds.length) {
       const units = await trx.selectFrom('AccountingUnit').select('Id').where('Id', 'in', unitIds).execute();
       if (units.length !== unitIds.length) throw Errors.invalid('Có đơn vị hạch toán không tồn tại.');
     }
-    const locIds = [...new Set(dto.costs.flatMap((c) => [c.fromLocationId, c.toLocationId, ...(c.stopLocationId ? [c.stopLocationId] : [])]))];
-    if (locIds.length) {
-      const locs = await trx.selectFrom('Location').select('Id').where('Id', 'in', locIds).execute();
-      if (locs.length !== locIds.length) throw Errors.invalid('Chi phí có địa điểm không tồn tại.');
-    }
+    const locIds = [...new Set([dto.fromLocationId, dto.toLocationId, ...dto.costs.flatMap((c) => [c.fromLocationId, c.toLocationId, ...(c.stopLocationId ? [c.stopLocationId] : [])])])];
+    const locs = await trx.selectFrom('Location').select('Id').where('Id', 'in', locIds).execute();
+    if (locs.length !== locIds.length) throw Errors.invalid('Có địa điểm không tồn tại.');
     const typeIds = [...new Set(dto.costs.map((c) => c.costTypeId))];
     if (typeIds.length) {
       const types = await trx.selectFrom('CostType').select('Id').where('Id', 'in', typeIds).execute();
@@ -318,8 +360,8 @@ export class TripService {
         DriverName: dto.driverName ?? null,
         DriverPhone: dto.driverPhone ?? null,
         PlateNo: dto.plateNo ?? null,
-        FromLocationId: first.FromLocationId,
-        ToLocationId: first.ToLocationId,
+        FromLocationId: dto.fromLocationId,
+        ToLocationId: dto.toLocationId,
         Capacity: route.capacity,
         Km: route.km,
         FreightPrice: route.price,
@@ -327,6 +369,7 @@ export class TripService {
         PickupDate: dto.pickupDate,
         DropDate: dto.dropDate,
         InvoiceNo: dto.invoiceNo ?? null,
+        InvoiceCompanyId: dto.invoiceCompanyId ?? null,
         Note: dto.note ?? null,
         CostTotal: calc.costTotal,
         SurchargeTotal: calc.surchargeTotal,
@@ -413,20 +456,5 @@ export class TripService {
         })
         .execute();
     }
-  }
-
-  /** Dòng bị gỡ khỏi chuyến về Chờ xác nhận book xe; dòng trong chuyến theo trạng thái chuyến; tính lại trạng thái header */
-  private async syncBookings(trx: Trx, before: number[], after: number[], tripStatus: number) {
-    const keep = new Set(after);
-    const released = before.filter((id) => !keep.has(id));
-    if (released.length) await setLineStatus(trx, released, BookingStatus.WAITING);
-    if (after.length) await setLineStatus(trx, after, lineStatusForTrip(tripStatus));
-    const all = [...released, ...after];
-    if (!all.length) return;
-    const headers = await trx.selectFrom('BookingRequestLine').select('BookingRequestId').distinct().where('Id', 'in', all).execute();
-    await refreshBookingHeaders(
-      trx,
-      headers.map((h) => h.BookingRequestId),
-    );
   }
 }

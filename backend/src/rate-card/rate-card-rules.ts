@@ -2,6 +2,17 @@
 
 export const routeKey = (from: number, to: number, capacity: string) => `${from}|${to}|${capacity.trim().toLowerCase()}`;
 
+/** So tải trọng không phân biệt hoa thường, khoảng trắng hai đầu ("5T" = " 5t") */
+export const sameCapacity = (a: string | null | undefined, b: string | null | undefined) => (a ?? '').trim().toLowerCase() === (b ?? '').trim().toLowerCase();
+
+/**
+ * Chi phí của báo giá áp cho một tải trọng (phản hồi BA đợt 1: chi phí theo nhà cung cấp + tuyến + tải trọng):
+ * dòng chi phí ghi đúng tải trọng đó, hoặc không ghi tải trọng (áp mọi tải trọng). Giữ thứ tự dòng.
+ */
+export function costsForCapacity<T extends { capacity: string | null }>(costs: T[], capacity: string): T[] {
+  return costs.filter((c) => !c.capacity?.trim() || sameCapacity(c.capacity, capacity));
+}
+
 export interface CandidateRoute {
   rateCardId: number;
   capacity: string;

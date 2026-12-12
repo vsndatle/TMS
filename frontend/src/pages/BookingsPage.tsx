@@ -1,13 +1,12 @@
 import { ActionIcon, Button, Checkbox, Group, Select, Text, TextInput, Tooltip } from '@mantine/core';
-import { DateInput } from '@mantine/dates';
 import { IconEdit, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { DataTable, IdSelect, PageHeader, Panel, StatusBadge, confirmDelete, notifyError, notifyOk, type Column } from '../components/ui';
+import { DataTable, DateRangeInput, IdSelect, PageHeader, Panel, StatusBadge, confirmDelete, notifyError, notifyOk, type Column } from '../components/ui';
 import { api, qs, type Paged } from '../lib/api';
 import { useCatalog } from '../lib/catalogs';
-import { BOOKING_STATUS, PRIORITY, toOptions } from '../lib/constants';
+import { BOOKING_STATUS, PRIORITY, bookingInTrip, toOptions } from '../lib/constants';
 import { fmtDate } from '../lib/format';
 import { isDispatcher, useSession } from '../lib/session';
 
@@ -100,7 +99,7 @@ export function BookingsPage() {
     { key: 'phone', title: 'Số điện thoại', render: (r) => r.phone ?? '', width: 120 },
     { key: 'date', title: 'Ngày yêu cầu', render: (r) => fmtDate(r.requestDate), width: 110 },
     { key: 'prio', title: 'Mức độ ưu tiên', render: (r) => <StatusBadge map={PRIORITY} value={r.priority} />, width: 120 },
-    { key: 'status', title: 'Trạng thái', render: (r) => <StatusBadge map={BOOKING_STATUS} value={r.status} />, width: 170 },
+    { key: 'status', title: 'Trạng thái', render: (r) => <StatusBadge map={BOOKING_STATUS} value={r.status} />, minWidth: 240 },
     { key: 'lines', title: 'Số dòng', render: (r) => r.lineCount, align: 'right', width: 80 },
     { key: 'carrier', title: 'Nhà cung cấp', render: (r) => r.carriers ?? '', minWidth: 160 },
     { key: 'note', title: 'Ghi chú', render: (r) => r.note ?? '', minWidth: 200 },
@@ -118,7 +117,7 @@ export function BookingsPage() {
               </ActionIcon>
             </Tooltip>
             <Tooltip label="Xóa">
-              <ActionIcon variant="subtle" color="red" disabled={r.status >= 3 && r.status <= 4} onClick={() => confirmDelete(`yêu cầu ${r.code}`, () => remove.mutate(r.id))}>
+              <ActionIcon variant="subtle" color="red" disabled={bookingInTrip(r.status)} onClick={() => confirmDelete(`yêu cầu ${r.code}`, () => remove.mutate(r.id))}>
                 <IconTrash size={18} />
               </ActionIcon>
             </Tooltip>
@@ -147,10 +146,9 @@ export function BookingsPage() {
           {text('q', 'Mã yêu cầu', 150)}
           {text('requester', 'Người yêu cầu', 180)}
           {text('phone', 'Số điện thoại', 140)}
-          <Select label="Trạng thái" clearable data={toOptions(BOOKING_STATUS)} value={f.status} onChange={(v) => setF({ ...f, status: v })} w={200} />
+          <Select label="Trạng thái" clearable data={toOptions(BOOKING_STATUS)} value={f.status} onChange={(v) => setF({ ...f, status: v })} w={230} />
           <IdSelect label="Nhà cung cấp" data={carriers.options()} value={f.carrierId} onChange={(v) => setF({ ...f, carrierId: v })} w={220} />
-          <DateInput label="Ngày yêu cầu từ" valueFormat="DD/MM/YYYY" clearable value={f.dateFrom} onChange={(v) => setF({ ...f, dateFrom: v })} w={150} />
-          <DateInput label="Đến ngày" valueFormat="DD/MM/YYYY" clearable value={f.dateTo} onChange={(v) => setF({ ...f, dateTo: v })} w={150} />
+          <DateRangeInput label="Ngày yêu cầu" from={f.dateFrom} to={f.dateTo} onChange={(dateFrom, dateTo) => setF({ ...f, dateFrom, dateTo })} />
           {text('note', 'Ghi chú', 200)}
           <Checkbox
             label="Chỉ yêu cầu của tôi"

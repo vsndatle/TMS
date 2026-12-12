@@ -7,10 +7,16 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { IdSelect, PageHeader, Panel, StatusBadge, confirmDelete, notifyError, notifyOk } from '../components/ui';
 import { api } from '../lib/api';
 import { useCatalog } from '../lib/catalogs';
-import { BOOKING_STATUS, BOOKING_USER_STATUSES, PRIORITY, toOptions } from '../lib/constants';
+import { BOOKING_STATUS, BOOKING_USER_STATUSES, LINE_STATUS, PRIORITY, TRIP_NEW, TRIP_STATUS, toOptions } from '../lib/constants';
 import { fmtNum, toNum, todayStr } from '../lib/format';
 import { isDispatcher, useSession } from '../lib/session';
 
+/** Chuyến đang chứa dòng: tối đa một chuyến đã xác nhận (xếp trước), có thể thêm các chuyến Tạo mới */
+interface LineTrip {
+  id: number;
+  code: string;
+  status: number;
+}
 interface LineDetail {
   id: number;
   fromLocationId: number;
@@ -25,8 +31,7 @@ interface LineDetail {
   receiverName: string | null;
   receiverPhone: string | null;
   status: number;
-  tripId: number | null;
-  tripCode: string | null;
+  trips: LineTrip[];
 }
 interface BookingDetail {
   id: number;
@@ -59,8 +64,7 @@ interface Line {
   receiverName: string;
   receiverPhone: string;
   status?: number;
-  tripId?: number | null;
-  tripCode?: string | null;
+  trips?: LineTrip[];
 }
 interface Form {
   requestDate: string | null;
@@ -72,7 +76,8 @@ interface Form {
 }
 
 let seq = 1;
-const emptyLine = (prev?: Line, priority: number | null = null): Line => ({
+/** Dòng mới: nơi đi, nơi đến, khách hàng, ngày theo dòng trên cho nhanh; mức độ ưu tiên theo header */
+const emptyLine = (prev: Line | undefined, priority: number | null): Line => ({
   key: seq++,
   fromLocationId: prev?.fromLocationId ?? null,
   toLocationId: prev?.toLocationId ?? null,
@@ -80,7 +85,7 @@ const emptyLine = (prev?: Line, priority: number | null = null): Line => ({
   weightKg: '',
   volumeM3: '',
   customerId: prev?.customerId ?? null,
-  priority: prev?.priority ?? priority,
+  priority,
   readyDate: prev?.readyDate ?? null,
   expectedDate: prev?.expectedDate ?? null,
   receiverName: prev?.receiverName ?? '',
@@ -183,6 +188,15 @@ export function BookingEditorPage() {
   }
 
   const setLine = (key: number, patch: Partial<Line>) => setForm({ ...form, lines: form.lines.map((l) => (l.key === key ? { ...l, ...patch } : l)) });
+  /** Đổi ưu tiên ở header: dòng đang theo ưu tiên cũ của header (hoặc trống) đổi theo; dòng đã chọn khác giữ nguyên */
+  const setHeaderPriority = (priority: number | null) => {
+    const prev = form.priority;
+    setForm({
+      ...form,
+      priority,
+      lines: linesEditable ? form.lines.map((l) => (l.priority === prev || l.priority === null ? { ...l, priority } : l)) : form.lines,
+    });
+  };
   const statusOptions = toOptions(BOOKING_STATUS, BOOKING_USER_STATUSES.includes(form.status) ? BOOKING_USER_STATUSES : [form.status]);
   const locOpts = locations.options(form.lines.flatMap((l) => [l.fromLocationId, l.toLocationId]));
   const custOpts = customers.options(form.lines.map((l) => l.customerId));
@@ -209,7 +223,7 @@ export function BookingEditorPage() {
               </Button>
             )}
             {canEdit && !locked && form.status === 1 && (
-              <Tooltip label="Lưu và chuyển trạng thái Chờ xác nhận book xe để bộ phận điều phối xếp chuyến">
+              <Tooltip label="Lưu và chuyển trạng thái Chờ xác nhận để bộ phận điều phối xếp chuyến">
                 <Button leftSection={<IconSend size={16} />} loading={save.isPending} onClick={() => save.mutate(2)}>
                   Gửi điều phối
                 </Button>
@@ -241,7 +255,15 @@ export function BookingEditorPage() {
             <DateInput label="Ngày yêu cầu" required valueFormat="DD/MM/YYYY" value={form.requestDate} onChange={(v) => setForm({ ...form, requestDate: v })} disabled={!linesEditable} />
           </Grid.Col>
           <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-            <Select label="Mức độ ưu tiên" clearable data={prioOptions} value={form.priority ? String(form.priority) : null} onChange={(v) => setForm({ ...form, priority: v ? Number(v) : null })} disabled={!canEdit} />
+            <Select
+              label="Mức độ ưu tiên"
+              clearable
+              data={prioOptions}
+              value={form.priority ? String(form.priority) : null}
+              onChange={(v) => setHeaderPriority(v ? Number(v) : null)}
+              disabled={!canEdit}
+              description={linesEditable ? 'Đổi ở đây thì các dòng đang theo header đổi theo' : undefined}
+            />
           </Grid.Col>
           <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
             <Select
@@ -288,8 +310,8 @@ export function BookingEditorPage() {
                 <th style={{ width: 140 }}>Ngày mong muốn hàng về</th>
                 <th style={{ minWidth: 160 }}>Người nhận hàng</th>
                 <th style={{ width: 130 }}>SĐT người nhận</th>
-                {d && <th style={{ width: 170 }}>Trạng thái</th>}
-                {d && <th style={{ width: 120 }}>Chuyến</th>}
+                {d && <th style={{ width: 150 }}>Trạng thái</th>}
+                {d && <th style={{ minWidth: 130 }}>Chuyến</th>}
                 {linesEditable && <th style={{ width: 70 }} />}
               </tr>
             </thead>
@@ -332,22 +354,28 @@ export function BookingEditorPage() {
                   </td>
                   {d && (
                     <td className="ro">
-                      <StatusBadge map={BOOKING_STATUS} value={l.status ?? null} />
+                      <StatusBadge map={LINE_STATUS} value={l.status ?? null} />
                     </td>
                   )}
                   {d && (
                     <td className="ro">
-                      {l.tripId ? (
-                        isDispatcher(user) ? (
-                          <Text component={Link} to={`/trips/${l.tripId}`} size="sm" c="blue">
-                            {l.tripCode}
-                          </Text>
-                        ) : (
-                          l.tripCode
-                        )
-                      ) : (
-                        ''
-                      )}
+                      <Group gap={6} wrap="nowrap">
+                        {(l.trips ?? []).map((t) => (
+                          <Tooltip key={t.id} label={`Chuyến ${TRIP_STATUS[t.status]?.label ?? ''}${t.status === TRIP_NEW ? ': chưa xác nhận' : ''}`}>
+                            {isDispatcher(user) ? (
+                              <Text component={Link} to={`/trips/${t.id}`} size="sm" c={t.status === TRIP_NEW ? 'dimmed' : 'blue'}>
+                                {t.code}
+                                {t.status === TRIP_NEW ? ' (nháp)' : ''}
+                              </Text>
+                            ) : (
+                              <Text size="sm" c={t.status === TRIP_NEW ? 'dimmed' : undefined}>
+                                {t.code}
+                                {t.status === TRIP_NEW ? ' (nháp)' : ''}
+                              </Text>
+                            )}
+                          </Tooltip>
+                        ))}
+                      </Group>
                     </td>
                   )}
                   {linesEditable && (
@@ -357,7 +385,7 @@ export function BookingEditorPage() {
                           <ActionIcon
                             variant="subtle"
                             onClick={() => {
-                              const copy = { ...l, key: seq++, id: undefined, status: undefined, tripId: null, tripCode: null };
+                              const copy = { ...l, key: seq++, id: undefined, status: undefined, trips: [] };
                               const lines = [...form.lines];
                               lines.splice(i + 1, 0, copy);
                               setForm({ ...form, lines });

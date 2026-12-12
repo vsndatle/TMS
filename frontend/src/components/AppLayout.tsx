@@ -7,6 +7,7 @@ import {
   IconClipboardList,
   IconCoin,
   IconFileAnalytics,
+  IconFileInvoice,
   IconHome,
   IconKey,
   IconLogout,
@@ -43,6 +44,7 @@ export const MENU: { group: string | null; items: Item[] }[] = [
       { to: '/cost-types', label: 'Danh mục loại chi phí', icon: <IconCoin size={18} />, roles: D },
       { to: '/carriers', label: 'Danh mục nhà vận chuyển', icon: <IconTruck size={18} />, roles: D },
       { to: '/accounting-units', label: 'Đơn vị hạch toán', icon: <IconBuildingWarehouse size={18} />, roles: D },
+      { to: '/invoice-companies', label: 'Công ty xuất hóa đơn', icon: <IconFileInvoice size={18} />, roles: D },
     ],
   },
   {

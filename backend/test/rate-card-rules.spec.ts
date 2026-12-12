@@ -1,4 +1,4 @@
-import { findNotNewer, latestByCapacity } from '../src/rate-card/rate-card-rules';
+import { costsForCapacity, findNotNewer, latestByCapacity } from '../src/rate-card/rate-card-rules';
 
 const r = (rateCardId: number, capacity: string, price: number, validFrom: string) => ({ rateCardId, capacity, km: 50, price, validFrom, validTo: null });
 
@@ -40,5 +40,19 @@ describe('findNotNewer (Q06: duyệt báo giá mới phải có ngày hiệu l�
   it('báo giá đã duyệt khác tuyến hoặc khác tải trọng không ảnh hưởng', () => {
     expect(findNotNewer(mine, '2025-12-01', [approved('2026-01-01', '8T'), approved('2026-01-01', '5T', 3)])).toBeNull();
     expect(findNotNewer(mine, '2025-12-01', [approved('2026-01-01', ' 5t ')])).not.toBeNull();
+  });
+});
+
+describe('costsForCapacity (phản hồi BA đợt 1: chi phí theo nhà cung cấp + tuyến + tải trọng)', () => {
+  const cost = (costTypeId: number, capacity: string | null) => ({ costTypeId, capacity });
+  const costs = [cost(1, null), cost(2, '5T'), cost(3, '8T'), cost(4, '  '), cost(5, ' 5t ')];
+
+  it('lấy chi phí đúng tải trọng và chi phí không ghi tải trọng (áp mọi tải trọng), giữ thứ tự', () => {
+    expect(costsForCapacity(costs, '5T').map((c) => c.costTypeId)).toEqual([1, 2, 4, 5]);
+    expect(costsForCapacity(costs, '8T').map((c) => c.costTypeId)).toEqual([1, 3, 4]);
+  });
+
+  it('tải trọng không có chi phí riêng chỉ nhận chi phí chung', () => {
+    expect(costsForCapacity(costs, '15 tấn').map((c) => c.costTypeId)).toEqual([1, 4]);
   });
 });
